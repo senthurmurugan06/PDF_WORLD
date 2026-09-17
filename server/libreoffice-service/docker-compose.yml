@@ -1,0 +1,82 @@
+# ============================================================
+# PDFWorld LibreOffice Conversion Service - Docker Compose
+# Production-ready deployment configuration
+# ============================================================
+
+version: "3.8"
+
+services:
+  libreoffice-service:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: pdfworld-libreoffice
+    restart: unless-stopped
+    ports:
+      - "${API_PORT:-8000}:8000"
+    environment:
+      - APP_ENV=production
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      - MAX_WORKERS=${MAX_WORKERS:-4}
+      - LIBREOFFICE_PATH=soffice
+      - TEMP_DIR=/tmp/pdfworld/libreoffice
+      - OUTPUT_DIR=/tmp/pdfworld/output
+      - MAX_FILE_SIZE_MB=${MAX_FILE_SIZE_MB:-200}
+      - CLEANUP_INTERVAL=${CLEANUP_INTERVAL:-300}
+      - RATE_LIMIT=${RATE_LIMIT:-60}
+      - ENABLE_VIRUS_SCAN=${ENABLE_VIRUS_SCAN:-false}
+      - ENABLE_OUTPUT_VALIDATION=${ENABLE_OUTPUT_VALIDATION:-true}
+      - ENABLE_METRICS=${ENABLE_METRICS:-true}
+    volumes:
+      - libreoffice-temp:/tmp/pdfworld
+      - libreoffice-logs:/app/logs
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+          cpus: "2.0"
+        reservations:
+          memory: 1G
+          cpus: "0.5"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      - pdfworld-network
+
+  # Optional: Redis for job queue persistence
+  redis:
+    image: redis:7-alpine
+    container_name: pdfworld-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks:
+      - pdfworld-network
+
+volumes:
+  libreoffice-temp:
+    driver: local
+  libreoffice-logs:
+    driver: local
+  redis-data:
+    driver: local
+
+networks:
+  pdfworld-network:
+    driver: bridge

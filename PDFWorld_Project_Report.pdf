@@ -1,0 +1,796 @@
+%PDF-1.3
+%ºß¬à
+3 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 4 0 R
+>>
+endobj
+4 0 obj
+<<
+/Length 5869
+>>
+stream
+0.5670000000000001 w
+0 G
+BT
+/F2 22 Tf
+25.2999999999999972 TL
+0.145 0.388 0.922 rg
+56.6929133858267775 785.1970866141732586 Td
+(PDFWorld — Project Report) Tj
+ET
+0.15 0.39 0.92 RG
+1.4173228346456694 w
+56.6929133858267775 756.8506299212598378 m
+538.5870866141731312 756.8506299212598378 l
+S
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 734.1734645669291695 Td
+(Comprehensive analysis of the PDFWorld web application.) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.078 0.118 0.314 rg
+56.6929133858267775 711.4962992125983874 Td
+(1. Overview) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 688.819133858267719 Td
+(PDFWorld is a browser-based PDF toolkit that allows users to edit, convert, merge, compress, and organize) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 674.6459055118109518 Td
+(PDF files entirely client-side with no server backend.) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.078 0.118 0.314 rg
+56.6929133858267775 651.9687401574802834 Td
+(2. Tech Stack) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 629.291574803149615 Td
+(• Framework: React 19 + TypeScript 6) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 615.1183464566928478 Td
+(• Build Tool: Vite 8) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 600.9451181102361943 Td
+(• Styling: Tailwind CSS 3 + PostCSS) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 586.7718897637794271 Td
+(• UI Components: Radix UI + shadcn/ui pattern) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 572.5986614173227736 Td
+(• State Management: Zustand + React Context) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 558.42543307086612 Td
+(• Routing: React Router DOM 7) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 544.2522047244094665 Td
+(• PDF Processing: pdf-lib, pdf.js \(pdfjs-dist\), jsPDF, jspdf-autotable) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 530.0789763779526993 Td
+(• File Format Support: SheetJS \(xlsx\), docx-preview, mammoth, JSZip, html2canvas) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 515.9057480314959321 Td
+(• Animation: Framer Motion) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 501.7325196850393354 Td
+(• Linting: Oxlint) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 487.559291338582625 Td
+(• Forms: React Hook Form + Zod) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.078 0.118 0.314 rg
+56.6929133858267775 464.8821259842518998 Td
+(3. Project Structure) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 442.2049606299212314 Td
+(• src/pages/ — Route pages: Home, Tools, ToolTemplate, Auth, Dashboard, Blog, etc.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 428.0317322834645211 Td
+(• src/components/ui/ — Reusable UI primitives \(button, dialog, input, tabs\)) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 413.8585039370078107 Td
+(• src/components/layout/ — Navbar, Footer, MegaMenu, NavbarSearch) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 399.6852755905511003 Td
+(• src/components/shared/ — UploadArea, ToolCard, FileViewer, CropPDFEditor) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 385.5120472440944468 Td
+(• src/components/edit-pdf/ — Full PDF editor workspace \(Fabric.js canvas\)) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 371.3388188976377364 Td
+(• src/components/pdf-forms/ — PDF form filler workspace) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 357.1655905511810261 Td
+(• src/config/tools.ts — Tool definitions \(35+ PDF tools\)) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 342.9923622047243725 Td
+(• src/lib/converters.ts — All conversion/processing logic \(1013 lines\)) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 328.8191338582676053 Td
+(• src/lib/recentFiles.ts — Recent files history \(localStorage\)) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 314.6459055118109518 Td
+(• src/lib/fileStorage.ts — IndexedDB blob storage) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 300.4726771653542983 Td
+(• src/hooks/use-auth.tsx — Auth hook \(localStorage-based\)) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.078 0.118 0.314 rg
+56.6929133858267775 277.7955118110235162 Td
+(4. Features & Tools \(35+ tools in 6 categories\)) Tj
+ET
+BT
+/F2 11 Tf
+12.6499999999999986 TL
+0.196 0.235 0.353 rg
+56.6929133858267775 246.614409448818833 Td
+(Organize) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 229.6065354330708033 Td
+(• Merge PDF, Split PDF, Remove Pages, Extract Pages, Organize PDF, Scan to PDF) Tj
+ET
+BT
+/F2 11 Tf
+12.6499999999999986 TL
+0.196 0.235 0.353 rg
+56.6929133858267775 215.4333070866141497 Td
+(Optimize) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 198.4254330708660063 Td
+(• Compress PDF, Repair PDF, OCR PDF) Tj
+ET
+BT
+/F2 11 Tf
+12.6499999999999986 TL
+0.196 0.235 0.353 rg
+56.6929133858267775 184.2522047244093528 Td
+(Convert) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 167.2443307086613231 Td
+(• JPG/Word/PPT/Excel/HTML to PDF) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 153.0711023622046696 Td
+(• PDF to JPG/Word/PPT/PPTX/Excel/PDF-A) Tj
+ET
+BT
+/F2 11 Tf
+12.6499999999999986 TL
+0.196 0.235 0.353 rg
+56.6929133858267775 138.8978740157479024 Td
+(Edit) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 121.8899999999998727 Td
+(• Create PDF, Rotate PDF, Add Page Numbers, Add Watermark, Crop PDF) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 107.7167716535432191 Td
+(• Edit PDF \(Fabric.js canvas\), PDF Forms) Tj
+ET
+BT
+/F2 11 Tf
+12.6499999999999986 TL
+0.196 0.235 0.353 rg
+56.6929133858267775 93.5435433070865656 Td
+(Security) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 76.5356692913385359 Td
+(• Unlock PDF, Protect PDF, Sign PDF, Redact PDF, Compare PDF) Tj
+ET
+BT
+/F2 11 Tf
+12.6499999999999986 TL
+0.196 0.235 0.353 rg
+56.6929133858267775 62.3624409448817687 Td
+(AI Tools) Tj
+ET
+endstream
+endobj
+5 0 obj
+<</Type /Page
+/Parent 1 0 R
+/Resources 2 0 R
+/MediaBox [0 0 595.2799999999999727 841.8899999999999864]
+/Contents 6 0 R
+>>
+endobj
+6 0 obj
+<<
+/Length 4992
+>>
+stream
+1.4173228346456694 w
+0.15 0.39 0.92 RG
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 785.1970866141732586 Td
+(• AI Summarizer, Translate PDF, PDF to Markdown, AI Chat PDF, AI Summary) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.078 0.118 0.314 rg
+56.6929133858267775 762.5199212598424765 Td
+(5. Key Architectural Details) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 739.8427559055118081 Td
+(• Client-side only: All PDF processing in the browser using pdf-lib, jsPDF, pdf.js. No server calls.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 725.6695275590550409 Td
+(• IndexedDB storage: Processed file blobs stored in IndexedDB \(pdfworld-files DB\).) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 711.4962992125983874 Td
+(• Recent files: Metadata in localStorage, max 20 files, with relative time display.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 697.3230708661417339 Td
+(• Authentication: localStorage-based mock auth \(no real backend\).) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 683.1498425196850803 Td
+(• Internationalization: 6 languages \(EN, ES, FR, DE, HI, TA\) via LanguageProvider.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 668.9766141732283131 Td
+(• Theme: Dark/light/system mode via ThemeProvider with localStorage persistence.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 654.8033858267716596 Td
+(• PDF Editor: Fabric.js canvas with full toolbar for annotations, text, images, shapes.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 640.6301574803148924 Td
+(• PDF Forms: Interactive form filler using pdf.js annotations.) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.078 0.118 0.314 rg
+56.6929133858267775 617.952992125984224 Td
+(6. Routes) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 595.2758267716535556 Td
+(• / — Home \(hero + popular tools\)) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 581.1025984251967884 Td
+(• /tools — All tools listing) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 566.9293700787401349 Td
+( •   / t o o l s / : t o o l I d   —   T o o l   w o r k s p a c e   \( u p l o a d  !’   s e t t i n g s  !’   p r o c e s s i n g  !’   s u c c e s s \)) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 552.7561417322833677 Td
+(• /auth — Login/Signup) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 538.5829133858267141 Td
+(• /dashboard — User dashboard \(recent files, favorites, settings\)) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 524.4096850393700606 Td
+(• /privacy, /terms, /cookies, /about, /blog, /contact — Static pages) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.078 0.118 0.314 rg
+56.6929133858267775 501.7325196850393354 Td
+(7. Build & Dev Commands) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 479.0553543307086102 Td
+(• npm run dev — Start Vite dev server) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 464.8821259842518998 Td
+(• npm run build — TypeScript compile + Vite build) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 450.7088976377952463 Td
+(• npm run lint — Run Oxlint) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 436.5356692913385359 Td
+(• npm run preview — Preview production build) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.078 0.118 0.314 rg
+56.6929133858267775 413.8585039370078107 Td
+(8. Gaps / Incomplete Areas) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 391.1813385826770855 Td
+(• AI Tools: Defined in UI but backend logic is stubbed \(just re-saves the PDF\).) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 377.0081102362204319 Td
+(• No real authentication: Pure localStorage mock.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 362.8348818897637216 Td
+(• No database/backend: No user accounts, no cloud storage.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 348.6616535433070112 Td
+(• OCR/PDF-to-Word/PDF-to-Excel: Stubs that re-save without actual conversion.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 334.4884251968503008 Td
+(• No tests: No test files or test framework configured.) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 320.3151968503935905 Td
+(• No CI/CD: No deployment configuration found.) Tj
+ET
+BT
+/F2 14 Tf
+16.0999999999999979 TL
+0.078 0.118 0.314 rg
+56.6929133858267775 297.6380314960629221 Td
+(9. Summary) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 274.9608661417322537 Td
+(PDFWorld is a well-structured frontend-only PDF tool platform. The core working features are PDF-to-PDF) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 260.7876377952754865 Td
+(operations \(merge, split, rotate, compress, page numbers, watermark, crop\) and format-to-PDF conversions) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 246.614409448818833 Td
+(\(images, Word, Excel, PPT, HTML\). The AI and advanced conversion features need a backend to be) Tj
+ET
+BT
+/F1 10 Tf
+11.5 TL
+0.157 g
+56.6929133858267775 232.4411811023621794 Td
+(functional.) Tj
+ET
+endstream
+endobj
+1 0 obj
+<</Type /Pages
+/Kids [3 0 R 5 0 R ]
+/Count 2
+>>
+endobj
+7 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+8 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+9 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-Oblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+10 0 obj
+<<
+/Type /Font
+/BaseFont /Helvetica-BoldOblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+11 0 obj
+<<
+/Type /Font
+/BaseFont /Courier
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+12 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+13 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-Oblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+14 0 obj
+<<
+/Type /Font
+/BaseFont /Courier-BoldOblique
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+15 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Roman
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+16 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Bold
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+17 0 obj
+<<
+/Type /Font
+/BaseFont /Times-Italic
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+18 0 obj
+<<
+/Type /Font
+/BaseFont /Times-BoldItalic
+/Subtype /Type1
+/Encoding /WinAnsiEncoding
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+19 0 obj
+<<
+/Type /Font
+/BaseFont /ZapfDingbats
+/Subtype /Type1
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+20 0 obj
+<<
+/Type /Font
+/BaseFont /Symbol
+/Subtype /Type1
+/FirstChar 32
+/LastChar 255
+>>
+endobj
+2 0 obj
+<<
+/ProcSet [/PDF /Text /ImageB /ImageC /ImageI]
+/Font <<
+/F1 7 0 R
+/F2 8 0 R
+/F3 9 0 R
+/F4 10 0 R
+/F5 11 0 R
+/F6 12 0 R
+/F7 13 0 R
+/F8 14 0 R
+/F9 15 0 R
+/F10 16 0 R
+/F11 17 0 R
+/F12 18 0 R
+/F13 19 0 R
+/F14 20 0 R
+>>
+/XObject <<
+>>
+>>
+endobj
+21 0 obj
+<<
+/Producer (jsPDF 4.2.1)
+/CreationDate (D:20260728142856+05'30')
+>>
+endobj
+22 0 obj
+<<
+/Type /Catalog
+/Pages 1 0 R
+/OpenAction [3 0 R /FitH null]
+/PageLayout /OneColumn
+>>
+endobj
+xref
+0 23
+0000000000 65535 f 
+0000011254 00000 n 
+0000013079 00000 n 
+0000000015 00000 n 
+0000000152 00000 n 
+0000006073 00000 n 
+0000006210 00000 n 
+0000011317 00000 n 
+0000011442 00000 n 
+0000011572 00000 n 
+0000011705 00000 n 
+0000011843 00000 n 
+0000011967 00000 n 
+0000012096 00000 n 
+0000012228 00000 n 
+0000012364 00000 n 
+0000012492 00000 n 
+0000012619 00000 n 
+0000012748 00000 n 
+0000012881 00000 n 
+0000012983 00000 n 
+0000013329 00000 n 
+0000013415 00000 n 
+trailer
+<<
+/Size 23
+/Root 22 0 R
+/Info 21 0 R
+/ID [ <EB1954D16F13414CE4BFB5118FECFE26> <EB1954D16F13414CE4BFB5118FECFE26> ]
+>>
+startxref
+13519
+%%EOF

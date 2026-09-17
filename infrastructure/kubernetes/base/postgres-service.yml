@@ -1,0 +1,21 @@
+# ============================================================
+# PDFWorld Kubernetes Base - PostgreSQL Service
+# ============================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: pdfworld-postgres
+  namespace: pdfworld
+  labels:
+    app.kubernetes.io/name: pdfworld-postgres
+    app.kubernetes.io/component: postgres
+spec:
+  type: ClusterIP
+  ports:
+    - port: 5432
+      targetPort: 5432
+      protocol: TCP
+      name: postgres
+  selector:
+    app.kubernetes.io/name: pdfworld-postgres

@@ -1,0 +1,11 @@
+# ============================================================
+# PDFWorld Kubernetes Base - Namespace
+# ============================================================
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: pdfworld
+  labels:
+    app.kubernetes.io/name: pdfworld
+    app.kubernetes.io/part-of: pdfworld

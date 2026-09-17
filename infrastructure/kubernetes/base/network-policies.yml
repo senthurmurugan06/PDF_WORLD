@@ -1,0 +1,193 @@
+# ============================================================
+# PDFWorld Kubernetes Base - Network Policies
+# ============================================================
+
+# ------------------------------------------------------------
+# Default deny all ingress
+# ------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: pdfworld
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+
+# ------------------------------------------------------------
+# Allow API ingress from ingress controller
+# ------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-api-ingress
+  namespace: pdfworld
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: pdfworld-api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              app.kubernetes.io/name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 3000
+
+# ------------------------------------------------------------
+# Allow LibreOffice ingress from API and Workers
+# ------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-libreoffice-ingress
+  namespace: pdfworld
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: pdfworld-libreoffice
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pdfworld-api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pdfworld-worker
+      ports:
+        - protocol: TCP
+          port: 8000
+
+# ------------------------------------------------------------
+# Allow Redis ingress from API and Workers
+# ------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-redis-ingress
+  namespace: pdfworld
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: pdfworld-redis
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pdfworld-api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pdfworld-worker
+      ports:
+        - protocol: TCP
+          port: 6379
+
+# ------------------------------------------------------------
+# Allow PostgreSQL ingress from API and Workers
+# ------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-postgres-ingress
+  namespace: pdfworld
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: pdfworld-postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pdfworld-api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pdfworld-worker
+      ports:
+        - protocol: TCP
+          port: 5432
+
+# ------------------------------------------------------------
+# Allow API egress to all backends
+# ------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-api-egress
+  namespace: pdfworld
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: pdfworld-api
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pdfworld-redis
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pdfworld-postgres
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pdfworld-libreoffice
+      ports:
+        - protocol: TCP
+          port: 6379
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - protocol: UDP
+          port: 53
+
+# ------------------------------------------------------------
+# Allow Worker egress to all backends
+# ------------------------------------------------------------
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-worker-egress
+  namespace: pdfworld
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: pdfworld-worker
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pdfworld-redis
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pdfworld-postgres
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: pdfworld-libreoffice
+      ports:
+        - protocol: TCP
+          port: 6379
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 8000
+    - to:
+        - namespaceSelector: {}
+      ports:
+        - protocol: UDP
+          port: 53

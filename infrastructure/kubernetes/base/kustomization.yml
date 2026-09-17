@@ -1,0 +1,39 @@
+# ============================================================
+# PDFWorld Kubernetes Base - Kustomization
+# ============================================================
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: pdfworld
+
+resources:
+  - namespace.yml
+  - secrets.yml
+  - configmap.yml
+  - api-deployment.yml
+  - api-service.yml
+  - api-hpa.yml
+  - worker-deployment.yml
+  - worker-hpa.yml
+  - libreoffice-deployment.yml
+  - libreoffice-service.yml
+  - libreoffice-hpa.yml
+  - redis-deployment.yml
+  - redis-service.yml
+  - postgres-deployment.yml
+  - postgres-service.yml
+  - network-policies.yml
+  - ingress.yml
+
+commonLabels:
+  app.kubernetes.io/managed-by: kustomize
+  environment: production
+
+images:
+  - name: pdfworld-api
+    newName: registry.example.com/pdfworld/api
+    newTag: latest
+  - name: pdfworld-libreoffice
+    newName: registry.example.com/pdfworld/libreoffice
+    newTag: latest

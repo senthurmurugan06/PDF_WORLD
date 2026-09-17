@@ -1,0 +1,26 @@
+# ============================================================
+# PDFWorld Kubernetes Base - ConfigMap
+# ============================================================
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pdfworld-config
+  namespace: pdfworld
+  labels:
+    app.kubernetes.io/name: pdfworld
+    app.kubernetes.io/component: config
+data:
+  NODE_ENV: "production"
+  PORT: "3000"
+  WORKER_CONCURRENCY: "4"
+  LIBREOFFICE_HOST: "pdfworld-libreoffice"
+  LIBREOFFICE_PORT: "8000"
+  REDIS_HOST: "pdfworld-redis"
+  REDIS_PORT: "6379"
+  POSTGRES_HOST: "pdfworld-postgres"
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: "pdfworld"
+  LOG_LEVEL: "info"
+  MAX_FILE_SIZE: "209715200"
+  ALLOWED_ORIGINS: "https://pdfworld.example.com"

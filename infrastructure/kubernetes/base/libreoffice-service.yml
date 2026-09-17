@@ -1,0 +1,21 @@
+# ============================================================
+# PDFWorld Kubernetes Base - LibreOffice Service
+# ============================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: pdfworld-libreoffice
+  namespace: pdfworld
+  labels:
+    app.kubernetes.io/name: pdfworld-libreoffice
+    app.kubernetes.io/component: libreoffice
+spec:
+  type: ClusterIP
+  ports:
+    - port: 8000
+      targetPort: 8000
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/name: pdfworld-libreoffice

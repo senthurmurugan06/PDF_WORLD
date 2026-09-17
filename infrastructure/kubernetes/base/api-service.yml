@@ -1,0 +1,21 @@
+# ============================================================
+# PDFWorld Kubernetes Base - API Service
+# ============================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: pdfworld-api
+  namespace: pdfworld
+  labels:
+    app.kubernetes.io/name: pdfworld-api
+    app.kubernetes.io/component: api
+spec:
+  type: ClusterIP
+  ports:
+    - port: 3000
+      targetPort: 3000
+      protocol: TCP
+      name: http
+  selector:
+    app.kubernetes.io/name: pdfworld-api

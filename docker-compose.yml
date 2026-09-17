@@ -1,0 +1,421 @@
+# ============================================================
+# PDFWorld Docker Compose - Production Configuration
+# ============================================================
+
+version: '3.8'
+
+services:
+  # ============================================================
+  # Frontend
+  # ============================================================
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    # container_name removed (conflicts with replicas)
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infrastructure/nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - api
+    networks:
+      - frontend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  # ============================================================
+  # API Gateway
+  # ============================================================
+  nginx:
+    image: nginx:alpine
+    container_name: pdfworld-nginx
+    ports:
+      - "8080:80"
+    volumes:
+      - ./infrastructure/nginx/api-gateway.conf:/etc/nginx/nginx.conf:ro
+      - ./infrastructure/nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      - api
+    networks:
+      - backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  # ============================================================
+  # Backend API
+  # ============================================================
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    # container_name removed (conflicts with replicas)
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DATABASE_URL=postgresql://pdfworld:${POSTGRES_PASSWORD}@postgres:5432/pdfworld
+      - REDIS_URL=redis://redis:6379
+      - LIBREOFFICE_URL=http://libreoffice:8000
+      - JWT_SECRET=${JWT_SECRET}
+      - API_KEY=${API_KEY}
+      - STORAGE_ENDPOINT=${STORAGE_ENDPOINT}
+      - STORAGE_BUCKET=${STORAGE_BUCKET}
+      - STORAGE_ACCESS_KEY=${STORAGE_ACCESS_KEY}
+      - STORAGE_SECRET_KEY=${STORAGE_SECRET_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+    volumes:
+      - uploads:/app/uploads
+
+  # ============================================================
+  # Worker Nodes (Legacy Node.js worker - can be removed)
+  # ============================================================
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    # container_name removed (conflicts with replicas)
+    command: ["node", "dist/worker.js"]
+    environment:
+      - NODE_ENV=production
+      - WORKER_CONCURRENCY=4
+      - DATABASE_URL=postgresql://pdfworld:${POSTGRES_PASSWORD}@postgres:5432/pdfworld
+      - REDIS_URL=redis://redis:6379
+      - LIBREOFFICE_URL=http://libreoffice:8000
+      - STORAGE_ENDPOINT=${STORAGE_ENDPOINT}
+      - STORAGE_BUCKET=${STORAGE_BUCKET}
+      - STORAGE_ACCESS_KEY=${STORAGE_ACCESS_KEY}
+      - STORAGE_SECRET_KEY=${STORAGE_SECRET_KEY}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "process.exit(0)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    deploy:
+      replicas: 3
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+
+  # ============================================================
+  # Celery Worker (Phase 38 - Background Job Processing)
+  # ============================================================
+  celery-worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.celery
+    command: >
+      celery -A config worker
+      --loglevel=info
+      --concurrency=${CELERY_WORKER_CONCURRENCY:-4}
+      --queues=conversion,pdf,office,ocr,default
+      --hostname=worker1@%h
+      --max-tasks-per-child=100
+      --without-heartbeat
+      --without-mingle
+    environment:
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:-pdfworld-redis-password-change-me}@redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:-pdfworld-redis-password-change-me}@redis:6379/1
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-pdfworld-redis-password-change-me}@redis:6379
+      - DJANGO_SETTINGS_MODULE=config.settings.production
+      - SECRET_KEY=${SECRET_KEY}
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      - SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET}
+      - LIBREOFFICE_URL=http://libreoffice:8000
+      - FILE_EXPIRATION_DAYS=30
+      - MAX_GLOBAL_CONCURRENT_CONVERSIONS=50
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "celery", "-A", "config", "inspect", "ping", "--timeout=10"]
+      interval: 60s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 2G
+
+  # ============================================================
+  # Celery Beat (Phase 38 - Periodic Tasks)
+  # ============================================================
+  celery-beat:
+    build:
+      context: .
+      dockerfile: Dockerfile.celery
+    # container_name removed (conflicts with replicas)
+    command: >
+      celery -A config beat
+      --loglevel=info
+      --scheduler=django_celery_beat.schedulers:DatabaseScheduler
+    environment:
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:-pdfworld-redis-password-change-me}@redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:-pdfworld-redis-password-change-me}@redis:6379/1
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-pdfworld-redis-password-change-me}@redis:6379
+      - DJANGO_SETTINGS_MODULE=config.settings.production
+      - SECRET_KEY=${SECRET_KEY}
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      - SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET}
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: unless-stopped
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  # ============================================================
+  # Celery Flower (Phase 38 - Worker Monitoring)
+  # ============================================================
+  celery-flower:
+    build:
+      context: .
+      dockerfile: Dockerfile.celery
+    # container_name removed (conflicts with replicas)
+    command: >
+      celery -A config flower
+      --port=5555
+      --basic_auth=${FLOWER_USER:-admin}:${FLOWER_PASSWORD:-flower-password-change-me}
+      --broker_api=redis://:${REDIS_PASSWORD:-pdfworld-redis-password-change-me}@redis:6379/1
+      --persistent=True
+      --db=flower.db
+    environment:
+      - CELERY_BROKER_URL=redis://:${REDIS_PASSWORD:-pdfworld-redis-password-change-me}@redis:6379/1
+      - CELERY_RESULT_BACKEND=redis://:${REDIS_PASSWORD:-pdfworld-redis-password-change-me}@redis:6379/1
+      - REDIS_URL=redis://:${REDIS_PASSWORD:-pdfworld-redis-password-change-me}@redis:6379
+      - DJANGO_SETTINGS_MODULE=config.settings.production
+      - SECRET_KEY=${SECRET_KEY}
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      - SUPABASE_JWT_SECRET=${SUPABASE_JWT_SECRET}
+    # Flower is NOT exposed to host - access via VPN/tunnel only
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - backend
+    restart: unless-stopped
+    deploy:
+      replicas: 1
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+
+  # ============================================================
+  # LibreOffice Service
+  # ============================================================
+  libreoffice:
+    build:
+      context: .
+      dockerfile: Dockerfile.libreoffice
+    # container_name removed (conflicts with replicas)
+    ports:
+      - "8000:8000"
+    environment:
+      - LIBREOFFICE_HOST=0.0.0.0
+      - LIBREOFFICE_PORT=8000
+      - MAX_CONCURRENT_JOBS=5
+      - TEMP_DIR=/tmp/libreoffice
+    volumes:
+      - libreoffice-temp:/tmp/libreoffice
+    networks:
+      - backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    deploy:
+      replicas: 2
+      resources:
+        limits:
+          cpus: '2.0'
+          memory: 4G
+
+  # ============================================================
+  # Redis
+  # ============================================================
+  redis:
+    image: redis:7-alpine
+    container_name: pdfworld-redis
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru --requirepass ${REDIS_PASSWORD:-pdfworld-redis-password-change-me}
+    volumes:
+      - redis-data:/data
+    networks:
+      - backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-pdfworld-redis-password-change-me}", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    # Redis is NOT exposed to host - only accessible via Docker network
+
+  # ============================================================
+  # PostgreSQL
+  # ============================================================
+  postgres:
+    image: postgres:16-alpine
+    container_name: pdfworld-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=pdfworld
+      - POSTGRES_USER=pdfworld
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_INITDB_ARGS=--encoding=UTF-8 --lc-collate=C --lc-ctype=C
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infrastructure/database/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - backend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pdfworld"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  # ============================================================
+  # Monitoring Stack
+  # ============================================================
+  
+  # Prometheus
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: pdfworld-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infrastructure/monitoring/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.enable-lifecycle'
+    networks:
+      - monitoring
+    restart: unless-stopped
+
+  # Grafana
+  grafana:
+    image: grafana/grafana:latest
+    container_name: pdfworld-grafana
+    ports:
+      - "3001:3000"
+    environment:
+      - GF_SECURITY_ADMIN_USER=admin
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD}
+      - GF_INSTALL_PLUGINS=grafana-piechart-panel
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./infrastructure/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infrastructure/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    networks:
+      - monitoring
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+
+  # Loki
+  loki:
+    image: grafana/loki:latest
+    container_name: pdfworld-loki
+    ports:
+      - "3100:3100"
+    volumes:
+      - loki-data:/loki
+    command: -config.file=/etc/loki/local-config.yaml
+    networks:
+      - monitoring
+    restart: unless-stopped
+
+# ============================================================
+# Volumes
+# ============================================================
+volumes:
+  postgres-data:
+    driver: local
+  redis-data:
+    driver: local
+  uploads:
+    driver: local
+  libreoffice-temp:
+    driver: local
+  prometheus-data:
+    driver: local
+  grafana-data:
+    driver: local
+  loki-data:
+    driver: local
+
+# ============================================================
+# Networks
+# ============================================================
+networks:
+  frontend:
+    driver: bridge
+  backend:
+    driver: bridge
+  monitoring:
+    driver: bridge

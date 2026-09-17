@@ -1,0 +1,21 @@
+# ============================================================
+# PDFWorld Kubernetes Base - Redis Service
+# ============================================================
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: pdfworld-redis
+  namespace: pdfworld
+  labels:
+    app.kubernetes.io/name: pdfworld-redis
+    app.kubernetes.io/component: redis
+spec:
+  type: ClusterIP
+  ports:
+    - port: 6379
+      targetPort: 6379
+      protocol: TCP
+      name: redis
+  selector:
+    app.kubernetes.io/name: pdfworld-redis

@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>PDFWorld Office Conversion Benchmark Report</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f8fafc; color: #1e293b; line-height: 1.6; }
+    .container { max-width: 1200px; margin: 0 auto; padding: 2rem; }
+    h1 { font-size: 1.75rem; color: #1e3a8a; margin-bottom: 0.5rem; }
+    h2 { font-size: 1.25rem; color: #334155; margin: 1.5rem 0 0.75rem; border-bottom: 2px solid #e2e8f0; padding-bottom: 0.5rem; }
+    h3 { font-size: 1rem; color: #475569; margin: 1rem 0 0.5rem; }
+    .meta { color: #64748b; font-size: 0.875rem; margin-bottom: 1.5rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+    .card { background: white; border-radius: 8px; padding: 1rem; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .card-label { font-size: 0.75rem; color: #64748b; text-transform: uppercase; letter-spacing: 0.05em; }
+    .card-value { font-size: 1.5rem; font-weight: 600; color: #1e293b; }
+    .card-value.success { color: #16a34a; }
+    .card-value.warning { color: #d97706; }
+    .card-value.error { color: #dc2626; }
+    table { width: 100%; border-collapse: collapse; background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 1.5rem; }
+    th { background: #1e3a8a; color: white; text-align: left; padding: 0.75rem 1rem; font-weight: 500; font-size: 0.875rem; }
+    td { padding: 0.75rem 1rem; border-bottom: 1px solid #e2e8f0; font-size: 0.875rem; }
+    tr:last-child td { border-bottom: none; }
+    tr:hover { background: #f8fafc; }
+    .status-pass { color: #16a34a; font-weight: 600; }
+    .status-fail { color: #dc2626; font-weight: 600; }
+    .status-warn { color: #d97706; font-weight: 600; }
+    .similarity-bar { display: inline-block; height: 6px; border-radius: 3px; background: #e2e8f0; width: 100px; vertical-align: middle; margin-right: 0.5rem; }
+    .similarity-fill { height: 100%; border-radius: 3px; }
+    .similarity-fill.high { background: #16a34a; }
+    .similarity-fill.medium { background: #d97706; }
+    .similarity-fill.low { background: #dc2626; }
+    .format-section { margin-bottom: 2rem; }
+    .page-scores { font-size: 0.8rem; color: #64748b; }
+    footer { margin-top: 2rem; text-align: center; color: #94a3b8; font-size: 0.75rem; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>PDFWorld Office Conversion Benchmark</h1>
+    <p class="meta">
+      Run ID: benchmark-1787548463902 |
+      2026-08-24T05:12:40.703Z |
+      Duration: 102.9s |
+      LibreOffice: LibreOffice 26.2.5.2 cd7284b4cbbfeb507e630c1aac019f4157393acb
+    </p>
+
+    <div class="grid">
+      <div class="card">
+        <div class="card-label">Total Documents</div>
+        <div class="card-value">34</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Successful</div>
+        <div class="card-value success">34</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Failed</div>
+        <div class="card-value ">0</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Quality Failures</div>
+        <div class="card-value ">0</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Reference PDFs Found</div>
+        <div class="card-value">0</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Visual Coverage</div>
+        <div class="card-value">0%</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Avg Similarity</div>
+        <div class="card-value">N/A</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Min Similarity</div>
+        <div class="card-value ">N/A</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Max Similarity</div>
+        <div class="card-value">N/A</div>
+      </div>
+      <div class="card">
+        <div class="card-label">Avg Conversion Time</div>
+        <div class="card-value">3.0s</div>
+      </div>
+    </div>
+
+    <h2>Format Breakdown</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Format</th>
+          <th>Files</th>
+          <th>Passed</th>
+          <th>Failed</th>
+          <th>Avg Similarity</th>
+          <th>Avg Time</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>DOCX</strong></td>
+          <td>15</td>
+          <td class="status-pass">15</td>
+          <td class="">0</td>
+          <td>N/A</td>
+          <td>3.2s</td>
+        </tr>
+        <tr>
+          <td><strong>PPTX</strong></td>
+          <td>10</td>
+          <td class="status-pass">10</td>
+          <td class="">0</td>
+          <td>N/A</td>
+          <td>2.9s</td>
+        </tr>
+        <tr>
+          <td><strong>XLSX</strong></td>
+          <td>9</td>
+          <td class="status-pass">9</td>
+          <td class="">0</td>
+          <td>N/A</td>
+          <td>2.8s</td>
+        </tr>
+        <tr>
+          <td><strong>XLS</strong> (legacy)</td>
+          <td>0</td>
+          <td class="status-pass">0</td>
+          <td class="">0</td>
+          <td>N/A</td>
+          <td>0ms</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Detailed Results</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Document</th>
+          <th>Format</th>
+          <th>Conversion</th>
+          <th>Structural</th>
+          <th>Page Count</th>
+          <th>Visual</th>
+          <th>Final</th>
+          <th>Pages</th>
+          <th>Blank</th>
+          <th>Quality</th>
+          <th>Visual Similarity</th>
+          <th>Duration</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>ComplexTables.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>1</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>4.0s</td>
+        </tr>
+        <tr>
+          <td>Contract.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>2</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.1s</td>
+        </tr>
+        <tr>
+          <td>CourseSyllabus.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>1</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.7s</td>
+        </tr>
+        <tr>
+          <td>Headers.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>4</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.2s</td>
+        </tr>
+        <tr>
+          <td>Invoice.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>2</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.1s</td>
+        </tr>
+        <tr>
+          <td>Letter.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>2</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.8s</td>
+        </tr>
+        <tr>
+          <td>MedicalReport.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>1</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.9s</td>
+        </tr>
+        <tr>
+          <td>MeetingMinutes.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>1</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.2s</td>
+        </tr>
+        <tr>
+          <td>Memo.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>1</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.1s</td>
+        </tr>
+        <tr>
+          <td>NDAShort.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>1</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.2s</td>
+        </tr>
+        <tr>
+          <td>PressRelease.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>1</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.3s</td>
+        </tr>
+        <tr>
+          <td>RealEstateListing.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>1</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.5s</td>
+        </tr>
+        <tr>
+          <td>Resume.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>1</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.3s</td>
+        </tr>
+        <tr>
+          <td>TechnicalManual.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>1</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.2s</td>
+        </tr>
+        <tr>
+          <td>Thesis.docx</td>
+          <td>DOCX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>4</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.2s</td>
+        </tr>
+        <tr>
+          <td>BoardReport.pptx</td>
+          <td>PPTX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>5</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.0s</td>
+        </tr>
+        <tr>
+          <td>Charts.pptx</td>
+          <td>PPTX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>6</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.8s</td>
+        </tr>
+        <tr>
+          <td>CorporateDeck.pptx</td>
+          <td>PPTX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>6</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.0s</td>
+        </tr>
+        <tr>
+          <td>DataDashboard.pptx</td>
+          <td>PPTX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>3</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.1s</td>
+        </tr>
+        <tr>
+          <td>EventProgram.pptx</td>
+          <td>PPTX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>4</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.8s</td>
+        </tr>
+        <tr>
+          <td>Images.pptx</td>
+          <td>PPTX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>4</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.0s</td>
+        </tr>
+        <tr>
+          <td>ProductLaunch.pptx</td>
+          <td>PPTX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>5</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.6s</td>
+        </tr>
+        <tr>
+          <td>SalesPresentation.pptx</td>
+          <td>PPTX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>7</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.7s</td>
+        </tr>
+        <tr>
+          <td>SmartArt.pptx</td>
+          <td>PPTX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>4</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.8s</td>
+        </tr>
+        <tr>
+          <td>TrainingDeck.pptx</td>
+          <td>PPTX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>5</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.3s</td>
+        </tr>
+        <tr>
+          <td>Budget.xlsx</td>
+          <td>XLSX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>2</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.5s</td>
+        </tr>
+        <tr>
+          <td>Charts.xlsx</td>
+          <td>XLSX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>5</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>3.1s</td>
+        </tr>
+        <tr>
+          <td>Financial.xlsx</td>
+          <td>XLSX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>3</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.6s</td>
+        </tr>
+        <tr>
+          <td>InventoryTracker.xlsx</td>
+          <td>XLSX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>2</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.5s</td>
+        </tr>
+        <tr>
+          <td>LoanAmortization.xlsx</td>
+          <td>XLSX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>2</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.4s</td>
+        </tr>
+        <tr>
+          <td>Payroll.xlsx</td>
+          <td>XLSX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>3</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.8s</td>
+        </tr>
+        <tr>
+          <td>PivotTables.xlsx</td>
+          <td>XLSX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>8</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.9s</td>
+        </tr>
+        <tr>
+          <td>ProjectTimeline.xlsx</td>
+          <td>XLSX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>5</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.8s</td>
+        </tr>
+        <tr>
+          <td>SurveyResults.xlsx</td>
+          <td>XLSX</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-pass">PASS</td>
+          <td class="status-">N/A</td>
+          <td class="status-">N/A</td>
+          <td class="status-pass">PASS</td>
+          <td>8</td>
+          <td>0</td>
+          <td>80</td>
+          <td>REFERENCE_NOT_AVAILABLE</td>
+          <td>2.9s</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <h2>Low-Scoring Pages</h2>
+    <p>No pages below the similarity threshold.</p>
+
+
+    <footer>
+      Generated by PDFWorld Office Conversion Benchmark | 2026-08-24T05:14:24.052Z
+    </footer>
+  </div>
+</body>
+</html>

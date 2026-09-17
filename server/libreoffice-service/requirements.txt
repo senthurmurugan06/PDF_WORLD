@@ -1,0 +1,29 @@
+# ============================================================
+# PDFWorld LibreOffice Conversion Service - Dependencies
+# ============================================================
+
+# Web framework
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+python-multipart==0.0.20
+
+# Data validation
+pydantic==2.10.4
+pydantic-settings==2.7.1
+
+# System monitoring
+psutil==6.1.1
+
+# HTTP client (for webhooks)
+httpx==0.28.1
+
+# Testing
+pytest==8.3.4
+pytest-asyncio==0.25.0
+pytest-cov==6.0.0
+httpx==0.28.1
+
+# Development
+black==24.12.0
+ruff==0.8.6
+mypy==1.14.1
