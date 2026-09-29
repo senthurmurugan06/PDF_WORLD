@@ -1,0 +1,11 @@
+# Exclude Django backend from Vercel build (deployed separately)
+backend/
+docker/
+infrastructure/
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.git/
+docs/
