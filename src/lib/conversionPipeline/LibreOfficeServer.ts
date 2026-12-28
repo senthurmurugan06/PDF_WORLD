@@ -152,8 +152,7 @@ export class LibreOfficeExecutor {
       return this.cachedVersion;
     } catch (error) {
       log('INIT', 'LibreOffice not available', { path: this.config.binaryPath });
-      // failure not cached - recheck next time
-      return this.cachedVersion;
+      return { available: false, version: '', path: this.config.binaryPath };
     }
   }
 
