@@ -47,22 +47,36 @@ class ServiceLogger:
             handler.setFormatter(StructuredFormatter())
             self.logger.addHandler(handler)
 
+    # Keys that logging.LogRecord reserves; passing them via `extra`
+    # raises "Attempt to overwrite ... in LogRecord" at runtime.
+    _RESERVED = {
+        "name", "msg", "args", "levelname", "levelno", "pathname",
+        "filename", "module", "exc_info", "exc_text", "stack_info",
+        "lineno", "funcName", "created", "msecs", "relativeCreated",
+        "thread", "threadName", "processName", "process", "message",
+        "asctime", "taskName",
+    }
+
+    @classmethod
+    def _safe_extra(cls, kwargs: dict[str, Any]) -> dict[str, Any]:
+        return {
+            (f"log_{k}" if k in cls._RESERVED else k): v
+            for k, v in kwargs.items()
+            if k != "exc_info"
+        }
+
     def info(self, message: str, **kwargs: Any) -> None:
-        extra = {k: v for k, v in kwargs.items() if k not in ("exc_info",)}
-        self.logger.info(message, extra=extra)
+        self.logger.info(message, extra=self._safe_extra(kwargs))
 
     def warning(self, message: str, **kwargs: Any) -> None:
-        extra = {k: v for k, v in kwargs.items() if k not in ("exc_info",)}
-        self.logger.warning(message, extra=extra)
+        self.logger.warning(message, extra=self._safe_extra(kwargs))
 
     def error(self, message: str, **kwargs: Any) -> None:
         exc_info = kwargs.pop("exc_info", None)
-        extra = {k: v for k, v in kwargs.items()}
-        self.logger.error(message, extra=extra, exc_info=exc_info)
+        self.logger.error(message, extra=self._safe_extra(kwargs), exc_info=exc_info)
 
     def debug(self, message: str, **kwargs: Any) -> None:
-        extra = {k: v for k, v in kwargs.items()}
-        self.logger.debug(message, extra=extra)
+        self.logger.debug(message, extra=self._safe_extra(kwargs))
 
     def conversion_start(self, job_id: str, input_format: str, output_format: str) -> None:
         self.info(

@@ -10,22 +10,24 @@ import type {
   PdfPageInfo,
   DocumentAnalysis,
   BatchProgress,
+  ConversionResult,
 } from "@/types/pdfToWord"
 import { DEFAULT_CONVERSION_SETTINGS } from "@/types/pdfToWord"
-import {
-  createPdfWordConversionEngine,
-  type PdfWordConversionEngine,
-} from "@/lib/pdfWordConversionEngine"
 import { PdfJsDocumentAnalyzer } from "@/lib/documentAnalyzer"
+import {
+  convertPdfOnServer,
+  checkConversionHealth,
+  serverNoticeForTarget,
+  ConversionApiError,
+} from "@/lib/conversionApi"
 import { validatePdfFile } from "@/lib/fileValidation"
 
-// --- Internal Engine State ---
-let engine: PdfWordConversionEngine | null = null
-
-function getEngine(): PdfWordConversionEngine {
-  if (!engine) engine = createPdfWordConversionEngine()
-  return engine
-}
+// Conversion runs on the server (Phase 52): the old in-browser
+// heuristic engine produced text-only, reverse-ordered documents,
+// so it is no longer used here and there is no silent fallback to
+// it. PdfJsDocumentAnalyzer remains only for local preview
+// thumbnails / page info / analysis display.
+let activeConversion: AbortController | null = null
 
 // --- Store State ---
 interface PdfToWordState {
@@ -44,6 +46,10 @@ interface PdfToWordState {
   error: string | null
   batchProgress: BatchProgress | null
   analysisResults: Record<string, readonly DocumentAnalysis[]>
+  /** Honest server/engine notice from the health check, if any. */
+  serverNotice: string | null
+  /** Warnings from the most recent server conversion. */
+  warnings: readonly string[]
 }
 
 interface PdfToWordActions {
@@ -92,6 +98,9 @@ interface PdfToWordActions {
   // Error
   clearError: () => void
 
+  // Server health (engine availability / licence gate)
+  checkServerHealth: () => Promise<void>
+
   // Reset
   reset: () => void
 }
@@ -118,6 +127,8 @@ export const usePdfToWordStore = create<PdfToWordStore>((set, get) => ({
   error: null,
   batchProgress: null,
   analysisResults: {},
+  serverNotice: null,
+  warnings: [],
 
   actions: {
     addFile: async (file: File, password?: string) => {
@@ -145,17 +156,13 @@ export const usePdfToWordStore = create<PdfToWordStore>((set, get) => ({
       set((s) => ({ files: [...s.files, newFile] }))
 
       try {
-        const engineInstance = getEngine()
-        const data = await engineInstance.loadPdf(file, password || undefined)
-
-        // Generate thumbnails using a single analyzer instance
+        const analyzer = new PdfJsDocumentAnalyzer()
+        let pageCount = 0
         const pages: PdfPageInfo[] = []
-        let analyzer: PdfJsDocumentAnalyzer | null = null
         try {
-          analyzer = new PdfJsDocumentAnalyzer()
           await analyzer.loadPdf(file, password || undefined)
-
-          for (let i = 0; i < data.pageCount; i++) {
+          pageCount = analyzer.getPageCount()
+          for (let i = 0; i < pageCount; i++) {
             let thumbnail: string | null = null
             if (i < 10) {
               try {
@@ -164,26 +171,13 @@ export const usePdfToWordStore = create<PdfToWordStore>((set, get) => ({
                 thumbnail = null
               }
             }
-            pages.push({
-              index: i,
-              width: data.pageWidths[i] || 0,
-              height: data.pageHeights[i] || 0,
-              thumbnail,
-            })
-          }
-        } catch {
-          // If thumbnail generation fails, still create pages without thumbnails
-          for (let i = 0; i < data.pageCount; i++) {
-            pages.push({
-              index: i,
-              width: data.pageWidths[i] || 0,
-              height: data.pageHeights[i] || 0,
-              thumbnail: null,
-            })
+            const dims = analyzer.getPageDimensions(i)
+            pages.push({ index: i, width: dims.width, height: dims.height, thumbnail })
           }
         } finally {
-          try { analyzer?.dispose() } catch { /* ignore */ }
+          try { analyzer.dispose() } catch { /* ignore */ }
         }
+        const data = { pageCount, pages }
 
         const allPageIndices = Array.from({ length: data.pageCount }, (_, i) => i)
 
@@ -194,7 +188,7 @@ export const usePdfToWordStore = create<PdfToWordStore>((set, get) => ({
                   ...f,
                   status: "loaded" as const,
                   pageCount: data.pageCount,
-                  pages,
+                  pages: data.pages,
                   selectedPages: allPageIndices,
                 }
               : f
@@ -376,12 +370,14 @@ export const usePdfToWordStore = create<PdfToWordStore>((set, get) => ({
       }))
 
       try {
-        const engineInstance = getEngine()
-        const analysis = await engineInstance.analyzeDocument(
-          file.file,
-          file.selectedPages,
-          file.password || undefined
-        )
+        const analyzer = new PdfJsDocumentAnalyzer()
+        let analysis: readonly DocumentAnalysis[]
+        try {
+          await analyzer.loadPdf(file.file, file.password || undefined)
+          analysis = await analyzer.analyzePages(file.selectedPages)
+        } finally {
+          try { analyzer.dispose() } catch { /* ignore */ }
+        }
 
         set((s) => ({
           isAnalyzing: false,
@@ -487,34 +483,51 @@ export const usePdfToWordStore = create<PdfToWordStore>((set, get) => ({
           },
         }))
 
-        try {
-          const engineInstance = getEngine()
-          const result = await engineInstance.convertToWord(
-            file.file,
-            file.selectedPages,
-            state.settings,
-            file.name,
-            file.password || undefined,
-            (progress, message) => {
-              const overallProgress = ((completedFiles + progress / 100) / totalFiles) * 100
-              set((s) => ({
-                totalProgress: overallProgress,
-                currentMessage: message,
-                jobs: s.jobs.map((j) =>
-                  j.id === job.id ? { ...j, progress, message } : j
-                ),
-                batchProgress: s.batchProgress
-                  ? {
-                      ...s.batchProgress,
-                      overallProgress,
-                      fileProgress: progress,
-                    }
-                  : null,
-              }))
-            }
+        // Honest notes about options the server contract does not
+        // support yet -- never silently ignore a user choice.
+        const localWarnings: string[] = []
+        if (file.selectedPages.length < file.pageCount) {
+          localWarnings.push(
+            "Page selection is not applied by server conversion yet: the full document was converted."
           )
+        }
+        if (state.settings.outputFormat !== "docx") {
+          localWarnings.push(
+            `Output format "${state.settings.outputFormat}" is not produced by the server; a real .docx file was created instead (no renamed files).`
+          )
+        }
+        if (state.settings.conversionMode === "ocr") {
+          localWarnings.push(
+            "OCR mode is not available on the conversion server; scanned PDFs will be reported as an error instead of producing an empty document."
+          )
+        }
+
+        try {
+          activeConversion = new AbortController()
+          set((s) => ({
+            jobs: s.jobs.map((j) =>
+              j.id === job.id ? { ...j, progress: 20, message: "Uploading to conversion server..." } : j
+            ),
+            currentMessage: "Converting on server...",
+          }))
+          const serverResult = await convertPdfOnServer(
+            file.file,
+            file.name,
+            "docx",
+            { signal: activeConversion.signal }
+          )
+          const result: ConversionResult = {
+            blob: serverResult.blob,
+            filename: serverResult.fileName,
+            format: "docx",
+            pageCount: serverResult.pageCount ?? file.pageCount,
+            elementCount: 0,
+            url: URL.createObjectURL(serverResult.blob),
+          }
+          const jobWarnings = [...localWarnings, ...serverResult.warnings]
 
           set((s) => ({
+            warnings: jobWarnings,
             jobs: s.jobs.map((j) =>
               j.id === job.id
                 ? {
@@ -523,25 +536,40 @@ export const usePdfToWordStore = create<PdfToWordStore>((set, get) => ({
                     progress: 100,
                     message: "Done",
                     result,
+                    warnings: jobWarnings,
+                    engine: serverResult.engine,
+                    qualityScore: serverResult.qualityScore,
                     completedAt: Date.now(),
                   }
                 : j
             ),
           }))
         } catch (err) {
-          const msg = err instanceof Error ? err.message : "Conversion failed"
+          const msg =
+            err instanceof ConversionApiError
+              ? err.userMessage
+              : err instanceof Error
+                ? err.message
+                : "Conversion failed"
+          const cancelled =
+            err instanceof ConversionApiError && err.errorCode === "CANCELLED"
           set((s) => ({
+            error: cancelled ? s.error : msg,
             jobs: s.jobs.map((j) =>
               j.id === job.id
                 ? {
                     ...j,
-                    status: "failed" as const,
+                    status: cancelled ? ("cancelled" as const) : ("failed" as const),
                     error: msg,
+                    warnings: localWarnings,
                     completedAt: Date.now(),
                   }
                 : j
             ),
           }))
+          if (cancelled) break
+        } finally {
+          activeConversion = null
         }
 
         completedFiles++
@@ -556,8 +584,7 @@ export const usePdfToWordStore = create<PdfToWordStore>((set, get) => ({
     },
 
     cancelConversion: () => {
-      const engineInstance = getEngine()
-      engineInstance.cancel()
+      activeConversion?.abort()
 
       set((s) => ({
         isConverting: false,
@@ -610,6 +637,11 @@ export const usePdfToWordStore = create<PdfToWordStore>((set, get) => ({
 
     clearError: () => set({ error: null }),
 
+    checkServerHealth: async () => {
+      const health = await checkConversionHealth()
+      set({ serverNotice: serverNoticeForTarget(health, "docx") })
+    },
+
     reset: () => set({
       files: [],
       selectedFileIds: [],
@@ -621,6 +653,8 @@ export const usePdfToWordStore = create<PdfToWordStore>((set, get) => ({
       error: null,
       batchProgress: null,
       analysisResults: {},
+      serverNotice: null,
+      warnings: [],
       previewFileId: null,
       previewPageIndex: 0,
     }),

@@ -58,7 +58,7 @@ async def convert_document(
     Output formats: PDF, PDF/A, PNG, JPEG, SVG
     """
     from ..services import JobService, StorageService, ValidationService
-    from ..app import get_services
+    from ..main import get_services
 
     services = get_services()
     job_service: JobService = services["jobs"]
@@ -192,7 +192,7 @@ async def convert_document(
 async def download_converted_file(job_id: str):
     """Download the converted file."""
     from ..services import JobService, StorageService
-    from ..app import get_services
+    from ..main import get_services
 
     services = get_services()
     job_service: JobService = services["jobs"]
@@ -235,7 +235,7 @@ async def convert_document_async(
 ) -> ConversionResponse:
     """Submit a document for async conversion. Use /jobs/{id} to check status."""
     from ..services import JobService, StorageService, ValidationService
-    from ..app import get_services
+    from ..main import get_services
 
     services = get_services()
     job_service: JobService = services["jobs"]
@@ -306,8 +306,8 @@ async def convert_document_async(
 async def _run_conversion_async(job_id: str) -> None:
     """Run conversion asynchronously."""
     from ..services import JobService, StorageService
-from ..services.LibreOfficeConverter import LibreOfficeConverter, ConversionError
-from ..app import get_services
+    from ..services.LibreOfficeConverter import LibreOfficeConverter, ConversionError
+    from ..main import get_services
 
     services = get_services()
     job_service: JobService = services["jobs"]

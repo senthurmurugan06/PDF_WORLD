@@ -236,14 +236,34 @@ class LibreOfficeConverter:
             self.binary_path,
             "--headless",
             "--norestore",
-            f"--env:UserInstallation=file:///tmp/libreoffice_{job.job_id[:8]}",
+            f"-env:UserInstallation=file:///tmp/libreoffice_{job.job_id[:8]}",
         ]
 
         # Add format-specific options
         if output_format in (OutputFormat.PDF, OutputFormat.PDF_A):
+            # LibreOffice filter options must be JSON after a single
+            # colon: pdf:writer_pdf_Export:{"Quality":{...}}. The old
+            # "pdf::filter:Key=value" form made LibreOffice fail with
+            # SfxBaseModel::impl_store parameter errors and no output.
+            filter_string = f"pdf:{filter_info['filter']}"
+            quality_opts = QUALITY_OPTIONS.get(job.quality, {})
+            if quality_opts:
+                import json
+
+                typed_opts = {}
+                for key, value in quality_opts.items():
+                    if value.lower() in ("true", "false"):
+                        typed_opts[key] = {
+                            "type": "boolean",
+                            "value": value.lower(),
+                        }
+                    else:
+                        typed_opts[key] = {"type": "long", "value": value}
+                filter_string += ":" + json.dumps(typed_opts, separators=(",", ":"))
+
             cmd.extend([
                 "--convert-to",
-                f"pdf::{filter_info['filter']}",
+                filter_string,
                 "--outdir",
                 output_dir,
                 input_path,
@@ -252,15 +272,6 @@ class LibreOfficeConverter:
             # Add PDF/A compliance if requested
             if job.pdf_compliance:
                 cmd = self._add_pdf_a_options(cmd, job.pdf_compliance)
-
-            # Add quality options
-            quality_opts = QUALITY_OPTIONS.get(job.quality, {})
-            if quality_opts:
-                filter_string = f"pdf::{filter_info['filter']}"
-                for key, value in quality_opts.items():
-                    filter_string += f":{key}={value}"
-                # Rebuild the convert-to argument
-                cmd[cmd.index("--convert-to") + 1] = filter_string
 
         else:
             cmd.extend([

@@ -9,21 +9,26 @@ import type {
   PdfFileInfo,
   PdfPageInfo,
   BatchProgress,
+  ConversionResult,
 } from "@/types/pdfToExcel"
 import { DEFAULT_CONVERSION_SETTINGS } from "@/types/pdfToExcel"
-import {
-  ClientSpreadsheetExtractionEngine,
-  type SpreadsheetExtractionEngine,
-} from "@/lib/spreadsheetExtractionEngine"
 import { PdfJsDocumentAnalyzer } from "@/lib/documentAnalyzer"
+import {
+  convertPdfOnServer,
+  checkConversionHealth,
+  serverNoticeForTarget,
+  ConversionApiError,
+} from "@/lib/conversionApi"
 import { validatePdfFile } from "@/lib/fileValidation"
 
-let engine: SpreadsheetExtractionEngine | null = null
-
-function getEngine(): SpreadsheetExtractionEngine {
-  if (!engine) engine = new ClientSpreadsheetExtractionEngine()
-  return engine
-}
+// Conversion runs on the server (Phase 52): the old in-browser
+// positional heuristic silently produced an empty sheet when table
+// detection failed, so it is no longer used and there is no silent
+// fallback to it. If the server finds no tables / cannot convert,
+// the user sees the server's error or warnings instead of an
+// empty download. PdfJsDocumentAnalyzer remains only for local
+// preview thumbnails / page info.
+let activeConversion: AbortController | null = null
 
 interface PdfToExcelState {
   files: PdfFileInfo[]
@@ -40,6 +45,8 @@ interface PdfToExcelState {
   viewMode: "grid" | "list"
   error: string | null
   batchProgress: BatchProgress | null
+  serverNotice: string | null
+  warnings: readonly string[]
 }
 
 interface PdfToExcelActions {
@@ -71,6 +78,7 @@ interface PdfToExcelActions {
   retryJob: (jobId: string) => void
   clearCompletedJobs: () => void
   clearError: () => void
+  checkServerHealth: () => Promise<void>
   reset: () => void
 }
 
@@ -106,6 +114,8 @@ export const usePdfToExcelStore = create<PdfToExcelStore>((set, get) => ({
   viewMode: "grid",
   error: null,
   batchProgress: null,
+  serverNotice: null,
+  warnings: [],
 
   actions: {
     addFile: async (file: File, password?: string) => {
@@ -124,33 +134,29 @@ export const usePdfToExcelStore = create<PdfToExcelStore>((set, get) => ({
       set((s) => ({ files: [...s.files, newFile] }))
 
       try {
-        const engineInstance = getEngine()
-        const data = await engineInstance.loadPdf(file, password || undefined)
-
+        const analyzer = new PdfJsDocumentAnalyzer()
+        let pageCount = 0
         const pages: PdfPageInfo[] = []
-        let analyzer: PdfJsDocumentAnalyzer | null = null
         try {
-          analyzer = new PdfJsDocumentAnalyzer()
           await analyzer.loadPdf(file, password || undefined)
-          for (let i = 0; i < data.pageCount; i++) {
+          pageCount = analyzer.getPageCount()
+          for (let i = 0; i < pageCount; i++) {
             let thumbnail: string | null = null
             if (i < 10) {
               try { thumbnail = await analyzer.renderThumbnail(i, 160, 220) } catch { thumbnail = null }
             }
-            pages.push({ index: i, width: data.pageWidths[i] || 0, height: data.pageHeights[i] || 0, thumbnail })
-          }
-        } catch {
-          for (let i = 0; i < data.pageCount; i++) {
-            pages.push({ index: i, width: data.pageWidths[i] || 0, height: data.pageHeights[i] || 0, thumbnail: null })
+            const dims = analyzer.getPageDimensions(i)
+            pages.push({ index: i, width: dims.width, height: dims.height, thumbnail })
           }
         } finally {
-          try { analyzer?.dispose() } catch { /* ignore */ }
+          try { analyzer.dispose() } catch { /* ignore */ }
         }
+        const data = { pageCount, pages }
 
         const allPageIndices = Array.from({ length: data.pageCount }, (_, i) => i)
         set((s) => ({
           files: s.files.map((f) =>
-            f.id === id ? { ...f, status: "loaded" as const, pageCount: data.pageCount, pages, selectedPages: allPageIndices } : f
+            f.id === id ? { ...f, status: "loaded" as const, pageCount: data.pageCount, pages: data.pages, selectedPages: allPageIndices } : f
           ),
         }))
       } catch (err) {
@@ -270,27 +276,65 @@ export const usePdfToExcelStore = create<PdfToExcelStore>((set, get) => ({
           batchProgress: { totalFiles: allJobs.length, completedFiles, currentFileIndex: i, currentFileName: file.name, overallProgress: (completedFiles / allJobs.length) * 100, fileProgress: 0 },
         }))
 
-        try {
-          const engineInstance = getEngine()
-          const result = await engineInstance.convertToSpreadsheet(
-            file.file, file.selectedPages, state.settings, file.name, file.password || undefined,
-            (progress, message) => {
-              const overallProgress = ((completedFiles + progress / 100) / allJobs.length) * 100
-              set((s) => ({
-                totalProgress: overallProgress, currentMessage: message,
-                jobs: s.jobs.map((j) => j.id === job.id ? { ...j, progress, message } : j),
-                batchProgress: s.batchProgress ? { ...s.batchProgress, fileProgress: progress } : null,
-              }))
-            }
+        const localWarnings: string[] = []
+        if (file.selectedPages.length < file.pageCount) {
+          localWarnings.push(
+            "Page selection is not applied by server conversion yet: the full document was converted."
           )
+        }
+        if (state.settings.outputFormat !== "xlsx") {
+          localWarnings.push(
+            `Output format "${state.settings.outputFormat}" is not produced by the server; a real .xlsx file was created instead (no renamed files).`
+          )
+        }
+        if (state.settings.conversionMode === "ocr") {
+          localWarnings.push(
+            "OCR mode is not available on the conversion server; scanned PDFs will be reported as an error instead of producing an empty sheet."
+          )
+        }
+
+        try {
+          activeConversion = new AbortController()
           set((s) => ({
-            jobs: s.jobs.map((j) => j.id === job.id ? { ...j, status: "completed" as const, progress: 100, message: "Done", result, completedAt: Date.now() } : j),
+            jobs: s.jobs.map((j) => j.id === job.id ? { ...j, progress: 20, message: "Uploading to conversion server..." } : j),
+            currentMessage: "Converting on server...",
+          }))
+          const serverResult = await convertPdfOnServer(
+            file.file,
+            file.name,
+            "xlsx",
+            { signal: activeConversion.signal }
+          )
+          const result: ConversionResult = {
+            blob: serverResult.blob,
+            filename: serverResult.fileName,
+            format: "xlsx",
+            pageCount: serverResult.pageCount ?? file.pageCount,
+            tableCount: 0,
+            rowCount: 0,
+            url: URL.createObjectURL(serverResult.blob),
+          }
+          const jobWarnings = [...localWarnings, ...serverResult.warnings]
+          set((s) => ({
+            warnings: jobWarnings,
+            jobs: s.jobs.map((j) => j.id === job.id ? { ...j, status: "completed" as const, progress: 100, message: "Done", result, warnings: jobWarnings, engine: serverResult.engine, qualityScore: serverResult.qualityScore, completedAt: Date.now() } : j),
           }))
         } catch (err) {
-          const msg = err instanceof Error ? err.message : "Conversion failed"
+          const msg =
+            err instanceof ConversionApiError
+              ? err.userMessage
+              : err instanceof Error
+                ? err.message
+                : "Conversion failed"
+          const cancelled =
+            err instanceof ConversionApiError && err.errorCode === "CANCELLED"
           set((s) => ({
-            jobs: s.jobs.map((j) => j.id === job.id ? { ...j, status: "failed" as const, error: msg, completedAt: Date.now() } : j),
+            error: cancelled ? s.error : msg,
+            jobs: s.jobs.map((j) => j.id === job.id ? { ...j, status: cancelled ? ("cancelled" as const) : ("failed" as const), error: msg, warnings: localWarnings, completedAt: Date.now() } : j),
           }))
+          if (cancelled) break
+        } finally {
+          activeConversion = null
         }
         completedFiles++
       }
@@ -299,7 +343,7 @@ export const usePdfToExcelStore = create<PdfToExcelStore>((set, get) => ({
     },
 
     cancelConversion: () => {
-      getEngine().cancel()
+      activeConversion?.abort()
       set((s) => ({
         isConverting: false, totalProgress: 0, batchProgress: null,
         jobs: s.jobs.map((j) => j.status === "queued" || j.status === "converting" ? { ...j, status: "cancelled" as const, error: "Cancelled", completedAt: Date.now() } : j),
@@ -330,6 +374,11 @@ export const usePdfToExcelStore = create<PdfToExcelStore>((set, get) => ({
 
     clearError: () => set({ error: null }),
 
+    checkServerHealth: async () => {
+      const health = await checkConversionHealth()
+      set({ serverNotice: serverNoticeForTarget(health, "xlsx") })
+    },
+
     reset: () => set({
       files: [],
       selectedFileIds: [],
@@ -340,6 +389,8 @@ export const usePdfToExcelStore = create<PdfToExcelStore>((set, get) => ({
       currentMessage: "",
       error: null,
       batchProgress: null,
+      serverNotice: null,
+      warnings: [],
       previewFileId: null,
       previewPageIndex: 0,
     }),

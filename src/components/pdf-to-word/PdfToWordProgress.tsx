@@ -73,6 +73,16 @@ export default function PdfToWordProgress() {
                 {job.status === "failed" && job.error}
                 {job.status === "cancelled" && "Cancelled"}
               </p>
+              {job.warnings && job.warnings.length > 0 && (
+                <ul className="mt-0.5 space-y-0.5">
+                  {job.warnings.map((w, i) => (
+                    <li key={i} className="text-[10px] text-amber-600">⚠ {w}</li>
+                  ))}
+                </ul>
+              )}
+              {job.status === "completed" && job.engine && (
+                <p className="text-[10px] text-muted-foreground">Engine: {job.engine}{typeof job.qualityScore === "number" ? ` · quality ${Math.round(job.qualityScore)}` : ""}</p>
+              )}
             </div>
 
             {job.status === "converting" && (

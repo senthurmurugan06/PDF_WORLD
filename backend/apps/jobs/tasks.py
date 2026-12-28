@@ -20,9 +20,27 @@ from .models import Job, JobAuditLog
 logger = logging.getLogger('jobs')
 
 
-def _get_libreoffice_url():
-    """Get LibreOffice service URL from environment"""
-    return os.getenv('LIBREOFFICE_URL', 'http://libreoffice:8000')
+def _get_conversion_service_url():
+    """Conversion service origin (Phase 52 multi-engine service).
+
+    CONVERSION_SERVICE_URL is the canonical variable; the legacy
+    LIBREOFFICE_URL is honoured as a fallback for existing deploys.
+    """
+    return (
+        os.getenv('CONVERSION_SERVICE_URL')
+        or os.getenv('LIBREOFFICE_URL')
+        or 'http://localhost:8000'
+    ).rstrip('/')
+
+
+class ConversionServiceError(Exception):
+    """Structured error from the conversion service (or delegation)."""
+
+    def __init__(self, code, message, http_status=None, transient=False):
+        super().__init__(message)
+        self.code = code
+        self.http_status = http_status
+        self.transient = transient
 
 
 def _get_supabase_config():
@@ -96,13 +114,18 @@ def process_conversion_job(self, job_id):
         job.update_progress(30, 'ENGINE_SELECTION')
         engine = _select_engine(job)
 
-        # Stage 4: Conversion (50%)
+        # Stage 4: Conversion (50%) - delegated to the conversion
+        # service over HTTP; no placeholder output is ever produced.
         job.update_progress(50, 'CONVERSION')
-        output_path = _execute_conversion(job, temp_dir, engine)
+        output_path, conversion_info = _execute_conversion(job, temp_dir, engine)
+        engine = conversion_info.get('engine') or engine
+        if conversion_info.get('warnings'):
+            job.warnings = conversion_info['warnings']
+            job.save(update_fields=['warnings'])
 
         # Stage 5: Quality Validation (75%)
         job.update_progress(75, 'QUALITY_VALIDATION')
-        quality = _validate_output_quality(job, output_path)
+        quality = _validate_output_quality(job, output_path, conversion_info)
 
         # Stage 6: Output Validation (90%)
         job.update_progress(90, 'OUTPUT_VALIDATION')
@@ -110,7 +133,7 @@ def process_conversion_job(self, job_id):
 
         # Stage 7: Store Output (95%)
         job.update_progress(95, 'STORING_OUTPUT')
-        storage_path = _store_output(job, output_path)
+        storage_path = _store_output(job, output_path, conversion_info)
 
         # Stage 8: Complete (100%)
         elapsed_ms = int((time.time() - start_time) * 1000)
@@ -155,6 +178,9 @@ def process_conversion_job(self, job_id):
             'exception_type': type(exc).__name__,
             'duration_ms': elapsed_ms,
             'retry_count': self.request.retries,
+            # Original structured code from the conversion service,
+            # e.g. ENGINE_DISABLED_LICENCE / SCANNED_PDF_OCR_UNAVAILABLE.
+            'service_error_code': getattr(exc, 'code', None),
         }
         job.mark_failed(error_code=error_code, error_message=str(exc)[:1000])
 
@@ -166,9 +192,11 @@ def process_conversion_job(self, job_id):
             'duration_ms': elapsed_ms,
         })
 
-        # Retry transient failures
-        if _is_transient_error(exc) and self.request.retries < self.max_retries:
-            raise self.retry(exc=exc, countdown=60 * (2 ** self.request.retries))
+        # Controlled retry: at most ONE retry, transient failures only
+        # (service unreachable/timeout). Invalid input, licence gating
+        # and unsupported conversions are never retried.
+        if _is_transient_error(exc) and self.request.retries < 1:
+            raise self.retry(exc=exc, countdown=60)
 
         return {
             'job_id': str(job_id),
@@ -193,7 +221,8 @@ def _validate_input(job, temp_dir):
         raise ValueError(f'File too large: {job.file_size} bytes (max: {max_size})')
 
     # Check format
-    supported_formats = ['pdf', 'docx', 'pptx', 'xlsx', 'xls', 'doc', 'ppt']
+    supported_formats = ['pdf', 'docx', 'pptx', 'xlsx', 'xls', 'doc', 'ppt',
+                         'rtf', 'odt', 'ods', 'odp', 'txt', 'html', 'csv']
     if job.input_format.lower() not in supported_formats:
         raise ValueError(f'Unsupported format: {job.input_format}')
 
@@ -207,47 +236,190 @@ def _analyze_document(job, temp_dir):
     }
 
 
+def _target_format_for_job(job):
+    """Map a Job to the conversion service targetFormat, or None."""
+    target = (getattr(job, 'target_format', '') or '').strip().lower()
+    if target in ('pdf', 'docx', 'pptx-visual', 'pptx-editable', 'xlsx'):
+        return target
+    if target == 'pptx':
+        return 'pptx-editable'
+    return {
+        'WORD_TO_PDF': 'pdf',
+        'PPT_TO_PDF': 'pdf',
+        'EXCEL_TO_PDF': 'pdf',
+        'PDF_TO_WORD': 'docx',
+        'PDF_TO_EXCEL': 'xlsx',
+        # Editable text is the default expectation for PDF->PPT;
+        # set target_format='pptx-visual' for pixel-faithful slides.
+        'PDF_TO_PPT': 'pptx-editable',
+    }.get(job.job_type)
+
+
 def _select_engine(job):
-    """Select conversion engine based on job type"""
-    engine_map = {
-        'WORD_TO_PDF': 'libreoffice',
-        'PPT_TO_PDF': 'libreoffice',
-        'EXCEL_TO_PDF': 'libreoffice',
-        'PDF_TO_WORD': 'libreoffice',
-        'PDF_TO_EXCEL': 'libreoffice',
-        'PDF_TO_PPT': 'libreoffice',
-        'PDF_COMPRESS': 'qpdf',
-        'PDF_PROTECT': 'qpdf',
-        'PDF_UNLOCK': 'qpdf',
-        'PDF_MERGE': 'pdfcpu',
-        'PDF_SPLIT': 'pdfcpu',
-    }
-    return engine_map.get(job.job_type, 'libreoffice')
+    """Expected engine name for the job (service reports the actual)."""
+    return {
+        'pdf': 'libreoffice',
+        'docx': 'pdf2docx',
+        'xlsx': 'pdfplumber-excel',
+        'pptx-visual': 'pptx-visual',
+        'pptx-editable': 'pptx-editable',
+    }.get(_target_format_for_job(job), 'unsupported')
+
+
+def _load_input_bytes(job):
+    """Resolve the job's input file bytes, honestly.
+
+    Sources, in order: metadata['input_file_path'] (local file),
+    metadata['input_base64'] (server-side callers/tests),
+    metadata['file_id'] -> StoredFile in Supabase Storage,
+    metadata['input_storage_path'] (local path or Supabase path).
+    Raises ConversionServiceError instead of inventing an input.
+    """
+    import base64 as _b64
+
+    metadata = job.metadata or {}
+    local_path = metadata.get('input_file_path')
+    if local_path and os.path.exists(local_path):
+        with open(local_path, 'rb') as fh:
+            return fh.read()
+    if metadata.get('input_base64'):
+        try:
+            return _b64.b64decode(metadata['input_base64'], validate=True)
+        except Exception as exc:
+            raise ConversionServiceError(
+                'INVALID_FILE', 'metadata input_base64 is not valid base64'
+            ) from exc
+    storage_path = metadata.get('input_storage_path')
+    file_id = metadata.get('file_id')
+    if file_id and not storage_path:
+        try:
+            from apps.files.models import StoredFile
+
+            stored = StoredFile.objects.filter(id=file_id, user=job.user).first()
+            if stored:
+                storage_path = stored.storage_path
+        except Exception as exc:
+            logger.warning(f'StoredFile lookup failed for job {job.id}: {exc}')
+    if storage_path:
+        if os.path.exists(storage_path):
+            with open(storage_path, 'rb') as fh:
+                return fh.read()
+        try:
+            from apps.files.storage import SupabaseStorageService
+
+            return SupabaseStorageService().download_file(storage_path)
+        except Exception as exc:
+            raise ConversionServiceError(
+                'INVALID_FILE',
+                f'Could not download input file from storage: {exc}',
+            ) from exc
+    raise ConversionServiceError(
+        'INVALID_FILE',
+        'No input file is attached to this job (metadata has no '
+        'input_file_path, file_id or input_storage_path), so there is '
+        'nothing to convert.',
+    )
 
 
 def _execute_conversion(job, temp_dir, engine):
-    """Execute the actual conversion using the LibreOffice service"""
+    """Delegate conversion to the multi-engine service over HTTP.
+
+    Returns (output_path, info) where info carries the service's real
+    engine, qualityScore (0-100), pageCount and warnings.  Structured
+    service errors propagate as ConversionServiceError; no placeholder
+    output is ever written.
+    """
+    import base64 as _b64
+
     import requests
 
-    libreoffice_url = _get_libreoffice_url()
+    target_format = _target_format_for_job(job)
+    if target_format is None:
+        raise ConversionServiceError(
+            'UNSUPPORTED_CONVERSION',
+            f'Job type {job.job_type} is not supported by the '
+            'conversion service.',
+        )
+    content = _load_input_bytes(job)
+    if not content:
+        raise ConversionServiceError('INVALID_FILE', 'Input file is empty.')
 
-    # For now, create a placeholder output
-    # In production, this would call the LibreOffice service
-    output_filename = f'{Path(job.original_filename).stem}.pdf'
+    url = f'{_get_conversion_service_url()}/api/convert'
+    timeout = float(os.getenv('CONVERSION_SERVICE_TIMEOUT_SECONDS', '300'))
+    try:
+        response = requests.post(
+            url,
+            json={
+                'file': _b64.b64encode(content).decode('ascii'),
+                'fileName': job.original_filename,
+                'mimeType': (job.metadata or {}).get('mime_type'),
+                'targetFormat': target_format,
+            },
+            timeout=timeout,
+        )
+    except requests.Timeout as exc:
+        raise ConversionServiceError(
+            'CONVERSION_TIMEOUT',
+            f'Conversion service timed out after {timeout:.0f}s.',
+            transient=True,
+        ) from exc
+    except requests.ConnectionError as exc:
+        raise ConversionServiceError(
+            'ENGINE_UNAVAILABLE',
+            f'Conversion service unreachable at {url}: {exc}',
+            transient=True,
+        ) from exc
+
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = {}
+    if response.status_code != 200 or not payload.get('success'):
+        code = payload.get('errorCode') or 'CONVERSION_FAILED'
+        errors = payload.get('errors') or [f'Conversion service returned HTTP {response.status_code}']
+        raise ConversionServiceError(
+            code,
+            '; '.join(str(e) for e in errors),
+            http_status=response.status_code,
+            transient=(
+                response.status_code >= 503
+                and code in ('ENGINE_UNAVAILABLE', 'CONVERSION_TIMEOUT')
+            ),
+        )
+    try:
+        output_bytes = _b64.b64decode(payload['file'], validate=True)
+    except Exception as exc:
+        raise ConversionServiceError(
+            'OUTPUT_VALIDATION_FAILED',
+            'Conversion service returned invalid base64 output.',
+        ) from exc
+    if not output_bytes:
+        raise ConversionServiceError(
+            'OUTPUT_VALIDATION_FAILED', 'Conversion service returned empty output.'
+        )
+    output_filename = os.path.basename(payload.get('fileName') or 'output')
     output_path = os.path.join(temp_dir, output_filename)
+    with open(output_path, 'wb') as fh:
+        fh.write(output_bytes)
+    info = {
+        'engine': payload.get('engine') or engine,
+        'quality_score': payload.get('qualityScore'),
+        'page_count': payload.get('pageCount'),
+        'warnings': payload.get('warnings') or [],
+        'file_name': output_filename,
+        'mime_type': payload.get('mimeType'),
+    }
+    return output_path, info
 
-    # Create placeholder output file
-    with open(output_path, 'wb') as f:
-        f.write(b'%PDF-1.4 placeholder')
 
-    return output_path
-
-
-def _validate_output_quality(job, output_path):
-    """Validate output quality"""
+def _validate_output_quality(job, output_path, conversion_info=None):
+    """Real quality figures from the conversion service (not invented)."""
+    info = conversion_info or {}
+    score = info.get('quality_score')
     return {
-        'score': 0.95,
-        'page_count': 1,
+        # Job.quality_score is stored 0-1; the service reports 0-100.
+        'score': (score / 100.0) if isinstance(score, (int, float)) else None,
+        'page_count': info.get('page_count'),
         'blank_pages': [],
     }
 
@@ -264,10 +436,41 @@ def _validate_output(job, output_path):
     return {'size': size}
 
 
-def _store_output(job, output_path):
-    """Store output to object storage"""
-    # In production, upload to Supabase storage
-    return f'users/{job.user_id}/jobs/{job.id}/output/{os.path.basename(output_path)}'
+def _store_output(job, output_path, conversion_info=None):
+    """Store output: Supabase when configured, else local media dir.
+
+    Returns the real storage path of the stored file.
+    """
+    info = conversion_info or {}
+    if getattr(settings, 'SUPABASE_URL', '') and getattr(
+        settings, 'SUPABASE_SERVICE_ROLE_KEY', ''
+    ):
+        try:
+            from apps.files.services import FileService
+
+            with open(output_path, 'rb') as fh:
+                data = fh.read()
+            stored = FileService().upload_output_file(
+                job.user,
+                str(job.id),
+                os.path.basename(output_path),
+                data,
+                info.get('mime_type') or 'application/octet-stream',
+            )
+            return stored.storage_path
+        except Exception as exc:
+            logger.warning(
+                f'Supabase output upload failed for job {job.id}, '
+                f'falling back to local storage: {exc}'
+            )
+    media_root = getattr(settings, 'MEDIA_ROOT', '') or (
+        Path(settings.BASE_DIR) / 'media'
+    )
+    dest_dir = Path(media_root) / 'pdfworld_outputs' / str(job.id)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    dest = dest_dir / os.path.basename(output_path)
+    shutil.copyfile(output_path, dest)
+    return str(dest)
 
 
 def _cleanup_temp_dir(temp_dir):
@@ -280,11 +483,24 @@ def _cleanup_temp_dir(temp_dir):
 
 
 def _classify_error(exc):
-    """Classify exception into error code"""
-    error_type = type(exc).__name__
+    """Map an exception to a Job.ErrorCode (original code is kept in
+    error_details['service_error_code'])."""
+    code = getattr(exc, 'code', None)
+    mapping = {
+        'INVALID_FILE': Job.ErrorCode.INVALID_FILE,
+        'UNSUPPORTED_CONVERSION': Job.ErrorCode.UNSUPPORTED_FORMAT,
+        'ENGINE_UNAVAILABLE': Job.ErrorCode.LIBREOFFICE_UNAVAILABLE,
+        'ENGINE_DISABLED_LICENCE': Job.ErrorCode.LIBREOFFICE_UNAVAILABLE,
+        'SCANNED_PDF_OCR_UNAVAILABLE': Job.ErrorCode.CONVERSION_FAILED,
+        'CONVERSION_TIMEOUT': Job.ErrorCode.CONVERSION_TIMEOUT,
+        'OUTPUT_VALIDATION_FAILED': Job.ErrorCode.OUTPUT_INVALID,
+        'NO_TABLES_FOUND': Job.ErrorCode.CONVERSION_FAILED,
+        'CONVERSION_FAILED': Job.ErrorCode.CONVERSION_FAILED,
+    }
+    if code in mapping:
+        return mapping[code]
     error_msg = str(exc).lower()
-
-    if 'timeout' in error_msg:
+    if 'timeout' in error_msg or 'timed out' in error_msg:
         return Job.ErrorCode.CONVERSION_TIMEOUT
     if 'not found' in error_msg or 'does not exist' in error_msg:
         return Job.ErrorCode.INVALID_FILE
@@ -292,26 +508,19 @@ def _classify_error(exc):
         return Job.ErrorCode.UNSUPPORTED_FORMAT
     if 'too large' in error_msg:
         return Job.ErrorCode.FILE_TOO_LARGE
-    if 'connection' in error_msg or 'unavailable' in error_msg:
+    if 'connection' in error_msg or 'unavailable' in error_msg or 'unreachable' in error_msg:
         return Job.ErrorCode.LIBREOFFICE_UNAVAILABLE
     if 'storage' in error_msg:
         return Job.ErrorCode.STORAGE_FAILED
-
     return Job.ErrorCode.INTERNAL_ERROR
 
 
 def _is_transient_error(exc):
-    """Check if error is transient and should be retried"""
+    """Only genuinely transient failures may retry (max once)."""
+    if isinstance(exc, ConversionServiceError):
+        return exc.transient
     error_msg = str(exc).lower()
-    transient_patterns = [
-        'connection',
-        'timeout',
-        'temporary',
-        'busy',
-        'unavailable',
-        'retry',
-    ]
-    return any(p in error_msg for p in transient_patterns)
+    return any(p in error_msg for p in ('connection', 'unreachable'))
 
 
 @shared_task(name='apps.jobs.tasks.cleanup_expired_jobs')

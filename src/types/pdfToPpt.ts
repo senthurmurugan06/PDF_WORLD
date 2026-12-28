@@ -300,6 +300,10 @@ export interface ConversionJob {
   readonly error: string | null
   readonly startedAt: number | null
   readonly completedAt: number | null
+  /** Server + local honesty warnings (Phase 52); shown in the job list. */
+  readonly warnings?: readonly string[]
+  readonly engine?: string | null
+  readonly qualityScore?: number | null
 }
 
 // --- Conversion Result ---

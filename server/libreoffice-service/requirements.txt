@@ -27,3 +27,15 @@ httpx==0.28.1
 black==24.12.0
 ruff==0.8.6
 mypy==1.14.1
+
+# Multi-engine PDF conversion (Phase 52) - versions pinned from the
+# Tasks 01-20 benchmark environment. See LICENSES.md: pdf2docx depends
+# on PyMuPDF (AGPL-3.0 / Artifex Commercial) and is licence-gated via
+# ENABLE_AGPL_ENGINES. The other engines are licence-clean.
+pdf2docx==0.5.13
+PyMuPDF==2.3
+python-pptx==1.0.2
+pdfplumber==0.11.11
+openpyxl==3.1.5
+pypdfium2==5.16.1
+python-docx==1.2.0

@@ -9,6 +9,7 @@ import { usePdfToWordStore } from "@/store/pdfToWordStore"
 import { usePdfWordUpload } from "@/hooks/usePdfWordUpload"
 import { usePdfWordConversion } from "@/hooks/usePdfWordConversion"
 import PdfToWordToolbar from "./PdfToWordToolbar"
+import ConversionServerNotice from "@/components/pdf-conversion/ConversionServerNotice"
 import PdfToWordSidebar from "./PdfToWordSidebar"
 import PdfToWordPreview from "./PdfToWordPreview"
 import PdfToWordSettings from "./PdfToWordSettings"
@@ -21,6 +22,7 @@ interface PdfToWordWorkspaceProps {
 
 export default function PdfToWordWorkspace({ onCancel }: PdfToWordWorkspaceProps) {
   const showSettings = usePdfToWordStore((s) => s.showSettings)
+  const serverNotice = usePdfToWordStore((s) => s.serverNotice)
   const files = usePdfToWordStore((s) => s.files)
   const { handleDrop } = usePdfWordUpload()
   const { startConversion, canConvert } = usePdfWordConversion()
@@ -69,6 +71,11 @@ export default function PdfToWordWorkspace({ onCancel }: PdfToWordWorkspaceProps
     return () => window.removeEventListener("keydown", handler)
   }, [onCancel, canConvert, startConversion])
 
+  // Health-aware UI: surface unreachable / licence-gated engine up front
+  useEffect(() => {
+    void usePdfToWordStore.getState().actions.checkServerHealth()
+  }, [])
+
   // Reset store on unmount
   useEffect(() => {
     return () => {
@@ -101,6 +108,7 @@ export default function PdfToWordWorkspace({ onCancel }: PdfToWordWorkspaceProps
 
       {/* Toolbar */}
       <PdfToWordToolbar />
+      <ConversionServerNotice notice={serverNotice} />
 
       {/* Main Body */}
       <div className="flex-1 flex overflow-hidden relative">

@@ -9,6 +9,7 @@ import { usePdfToExcelStore } from "@/store/pdfToExcelStore"
 import { usePdfExcelUpload } from "@/hooks/usePdfExcelUpload"
 import { usePdfExcelConversion } from "@/hooks/usePdfExcelConversion"
 import PdfToExcelToolbar from "./PdfToExcelToolbar"
+import ConversionServerNotice from "@/components/pdf-conversion/ConversionServerNotice"
 import PdfToExcelSidebar from "./PdfToExcelSidebar"
 import PdfToExcelPreview from "./PdfToExcelPreview"
 import PdfToExcelSettings from "./PdfToExcelSettings"
@@ -21,6 +22,7 @@ interface PdfToExcelWorkspaceProps {
 
 export default function PdfToExcelWorkspace({ onCancel }: PdfToExcelWorkspaceProps) {
   const showSettings = usePdfToExcelStore((s) => s.showSettings)
+  const serverNotice = usePdfToExcelStore((s) => s.serverNotice)
   const files = usePdfToExcelStore((s) => s.files)
   const { handleDrop } = usePdfExcelUpload()
   const { startConversion, canConvert } = usePdfExcelConversion()
@@ -40,6 +42,11 @@ export default function PdfToExcelWorkspace({ onCancel }: PdfToExcelWorkspacePro
     window.addEventListener("keydown", handler)
     return () => window.removeEventListener("keydown", handler)
   }, [onCancel, canConvert, startConversion])
+
+  // Health-aware UI: surface unreachable / licence-gated engine up front
+  useEffect(() => {
+    void usePdfToExcelStore.getState().actions.checkServerHealth()
+  }, [])
 
   // Reset store on unmount
   useEffect(() => {
@@ -61,6 +68,7 @@ export default function PdfToExcelWorkspace({ onCancel }: PdfToExcelWorkspacePro
         <Button variant="outline" size="sm" onClick={onCancel}><X className="h-4 w-4 mr-1" /> Close</Button>
       </div>
       <PdfToExcelToolbar />
+      <ConversionServerNotice notice={serverNotice} />
       <div className="flex-1 flex overflow-hidden relative">
         <PdfToExcelSidebar />
         <PdfToExcelPreview />

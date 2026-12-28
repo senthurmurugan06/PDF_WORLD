@@ -61,8 +61,20 @@ class ConversionJobCreateSerializer(serializers.Serializer):
     
     original_filename = serializers.CharField(max_length=500)
     original_format = serializers.ChoiceField(choices=ConversionJob.FORMAT_CHOICES)
-    target_format = serializers.ChoiceField(choices=ConversionJob.FORMAT_CHOICES, default='pdf')
+    # pptx-visual / pptx-editable are the Phase 52 PDF->PPT modes.
+    target_format = serializers.ChoiceField(
+        choices=ConversionJob.FORMAT_CHOICES + [
+            ('pptx-visual', 'PPTX (visual)'),
+            ('pptx-editable', 'PPTX (editable)'),
+        ],
+        default='pdf',
+    )
     file_size = serializers.IntegerField(default=0)
+    # Optional: base64 input file. When present, creation also queues
+    # a real conversion job delegating to the conversion service.
+    # When absent, behaviour is record-keeping only (as before).
+    file = serializers.CharField(required=False, write_only=True)
+    mime_type = serializers.CharField(required=False, write_only=True, max_length=200)
     
     def validate_original_format(self, value):
         """Validate format is supported"""

@@ -181,7 +181,17 @@ def conversion_create(request):
         concurrency_tracker.start_conversion(conversion_id, request.user.id)
 
         response_serializer = ConversionJobSerializer(job)
-        return Response(response_serializer.data, status=status.HTTP_201_CREATED)
+        data = dict(response_serializer.data)
+
+        # Optional real conversion (Phase 52): only when the caller
+        # actually sends the file. Without it this endpoint remains
+        # record-keeping only, and says so in the response.
+        file_b64 = serializer.validated_data.get('file')
+        if file_b64:
+            data.update(_queue_conversion_job(request, job, serializer.validated_data))
+        else:
+            data['delegation'] = 'record_only'
+        return Response(data, status=status.HTTP_201_CREATED)
 
     return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -258,3 +268,86 @@ def conversion_bulk_delete(request):
         'deleted': deleted_count,
         'requested': len(ids),
     })
+
+
+def _queue_conversion_job(request, conversion_job, validated):
+    """Queue a jobs.Job delegating to the conversion service.
+
+    Auth/quota/throttle decorators on conversion_create are unchanged;
+    duplicate-upload handling in apps.files is untouched.  Returns
+    extra response fields describing what was (or was not) queued.
+    """
+    import base64
+    import binascii
+    import os
+    from pathlib import Path
+
+    from django.conf import settings as django_settings
+
+    job_type_map = {
+        ('pdf', 'docx'): 'PDF_TO_WORD',
+        ('pdf', 'xlsx'): 'PDF_TO_EXCEL',
+        ('pdf', 'pptx'): 'PDF_TO_PPT',
+        ('pdf', 'pptx-visual'): 'PDF_TO_PPT',
+        ('pdf', 'pptx-editable'): 'PDF_TO_PPT',
+        ('docx', 'pdf'): 'WORD_TO_PDF',
+        ('doc', 'pdf'): 'WORD_TO_PDF',
+        ('pptx', 'pdf'): 'PPT_TO_PDF',
+        ('ppt', 'pdf'): 'PPT_TO_PDF',
+        ('xlsx', 'pdf'): 'EXCEL_TO_PDF',
+        ('xls', 'pdf'): 'EXCEL_TO_PDF',
+    }
+    key = (validated['original_format'], validated['target_format'])
+    job_type = job_type_map.get(key)
+    if job_type is None:
+        return {
+            'delegation': 'unsupported',
+            'delegation_error': (
+                f"{key[0]} -> {key[1]} is not supported by the "
+                'conversion service; record kept, nothing queued.'
+            ),
+        }
+    try:
+        content = base64.b64decode(validated['file'], validate=True)
+    except (binascii.Error, ValueError):
+        return {'delegation': 'invalid_file',
+                'delegation_error': 'file is not valid base64; nothing queued.'}
+    if not content:
+        return {'delegation': 'invalid_file',
+                'delegation_error': 'file is empty; nothing queued.'}
+
+    media_root = getattr(django_settings, 'MEDIA_ROOT', '') or (
+        Path(django_settings.BASE_DIR) / 'media'
+    )
+    input_dir = Path(media_root) / 'pdfworld_inputs' / conversion_job.conversion_id
+    input_dir.mkdir(parents=True, exist_ok=True)
+    input_path = input_dir / os.path.basename(validated['original_filename'])
+    input_path.write_bytes(content)
+
+    from apps.jobs.models import Job
+    from apps.jobs.tasks import process_conversion_job
+
+    job = Job.objects.create(
+        user=request.user,
+        job_type=job_type,
+        original_filename=validated['original_filename'],
+        input_format=validated['original_format'],
+        target_format=validated['target_format'],
+        file_size=len(content),
+        metadata={
+            'input_file_path': str(input_path),
+            'conversion_id': conversion_job.conversion_id,
+            'mime_type': validated.get('mime_type'),
+        },
+    )
+    try:
+        task = process_conversion_job.delay(str(job.id))
+        return {'delegation': 'queued', 'job_id': str(job.id), 'task_id': task.id}
+    except Exception as exc:
+        # Broker down etc: record + job stay queued, failure is honest
+        # in the response instead of pretending conversion started.
+        return {
+            'delegation': 'dispatch_failed',
+            'job_id': str(job.id),
+            'delegation_error': f'Could not queue conversion task: {exc}',
+        }

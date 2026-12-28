@@ -10,21 +10,36 @@ import type {
   PdfPageInfo,
   DocumentAnalysis,
   BatchProgress,
+  ConversionResult,
 } from "@/types/pdfToPpt"
 import { DEFAULT_CONVERSION_SETTINGS } from "@/types/pdfToPpt"
-import {
-  ClientPdfPresentationConversionEngine,
-  type PdfPresentationConversionEngine,
-} from "@/lib/pdfPresentationConversionEngine"
 import { PdfJsDocumentAnalyzer } from "@/lib/documentAnalyzer"
+import {
+  convertPdfOnServer,
+  checkConversionHealth,
+  serverNoticeForTarget,
+  ConversionApiError,
+  type ConversionTargetFormat,
+} from "@/lib/conversionApi"
 import { validatePdfFile } from "@/lib/fileValidation"
 
-let engine: PdfPresentationConversionEngine | null = null
+// Conversion runs on the server (Phase 52). The old in-browser
+// engine produced a CORRUPT .pptx (pptxgenjs writeFile() filename
+// string wrapped in a Blob, presentationExporter.ts) with mirrored
+// layout, so it is no longer used and there is no silent fallback
+// to it. PdfJsDocumentAnalyzer remains only for local preview
+// thumbnails / page info / analysis display.
+//
+// Two explicit, user-visible modes (no silent degradation):
+//  - "visual"   (default): each page rendered as an image on a
+//               slide. Pixel-perfect, but NOT editable and NOT
+//               text-searchable.
+//  - "editable": text boxes reconstructed on the server.
+//               Editable, but fonts/shapes/backgrounds are
+//               approximate.
+export type PptConversionMode = "visual" | "editable"
 
-function getEngine(): PdfPresentationConversionEngine {
-  if (!engine) engine = new ClientPdfPresentationConversionEngine()
-  return engine
-}
+let activeConversion: AbortController | null = null
 
 interface PdfToPptState {
   files: PdfFileInfo[]
@@ -42,6 +57,9 @@ interface PdfToPptState {
   error: string | null
   batchProgress: BatchProgress | null
   analysisResults: Record<string, readonly DocumentAnalysis[]>
+  pptMode: PptConversionMode
+  serverNotice: string | null
+  warnings: readonly string[]
 }
 
 interface PdfToPptActions {
@@ -74,6 +92,8 @@ interface PdfToPptActions {
   retryJob: (jobId: string) => void
   clearCompletedJobs: () => void
   clearError: () => void
+  setPptMode: (mode: PptConversionMode) => void
+  checkServerHealth: () => Promise<void>
   reset: () => void
 }
 
@@ -110,6 +130,9 @@ export const usePdfToPptStore = create<PdfToPptStore>((set, get) => ({
   error: null,
   batchProgress: null,
   analysisResults: {},
+  pptMode: "visual",
+  serverNotice: null,
+  warnings: [],
 
   actions: {
     addFile: async (file: File, password?: string) => {
@@ -128,33 +151,29 @@ export const usePdfToPptStore = create<PdfToPptStore>((set, get) => ({
       set((s) => ({ files: [...s.files, newFile] }))
 
       try {
-        const engineInstance = getEngine()
-        const data = await engineInstance.loadPdf(file, password || undefined)
-
+        const analyzer = new PdfJsDocumentAnalyzer()
+        let pageCount = 0
         const pages: PdfPageInfo[] = []
-        let analyzer: PdfJsDocumentAnalyzer | null = null
         try {
-          analyzer = new PdfJsDocumentAnalyzer()
           await analyzer.loadPdf(file, password || undefined)
-          for (let i = 0; i < data.pageCount; i++) {
+          pageCount = analyzer.getPageCount()
+          for (let i = 0; i < pageCount; i++) {
             let thumbnail: string | null = null
             if (i < 10) {
               try { thumbnail = await analyzer.renderThumbnail(i, 160, 220) } catch { thumbnail = null }
             }
-            pages.push({ index: i, width: data.pageWidths[i] || 0, height: data.pageHeights[i] || 0, thumbnail })
-          }
-        } catch {
-          for (let i = 0; i < data.pageCount; i++) {
-            pages.push({ index: i, width: data.pageWidths[i] || 0, height: data.pageHeights[i] || 0, thumbnail: null })
+            const dims = analyzer.getPageDimensions(i)
+            pages.push({ index: i, width: dims.width, height: dims.height, thumbnail })
           }
         } finally {
-          try { analyzer?.dispose() } catch { /* ignore */ }
+          try { analyzer.dispose() } catch { /* ignore */ }
         }
+        const data = { pageCount, pages }
 
         const allPageIndices = Array.from({ length: data.pageCount }, (_, i) => i)
         set((s) => ({
           files: s.files.map((f) =>
-            f.id === id ? { ...f, status: "loaded" as const, pageCount: data.pageCount, pages, selectedPages: allPageIndices } : f
+            f.id === id ? { ...f, status: "loaded" as const, pageCount: data.pageCount, pages: data.pages, selectedPages: allPageIndices } : f
           ),
         }))
       } catch (err) {
@@ -248,8 +267,18 @@ export const usePdfToPptStore = create<PdfToPptStore>((set, get) => ({
       if (!file || file.status !== "loaded") return
       set((s) => ({ isAnalyzing: true, files: s.files.map((f) => f.id === fileId ? { ...f, status: "analyzing" as const } : f) }))
       try {
-        const engineInstance = getEngine()
-        const analysis = await engineInstance.analyzeDocument(file.file, file.selectedPages, file.password || undefined)
+        const analyzer = new PdfJsDocumentAnalyzer()
+        let analysis: readonly DocumentAnalysis[]
+        try {
+          await analyzer.loadPdf(file.file, file.password || undefined)
+          // Analyzer returns the pdfToWord DocumentAnalysis shape;
+          // the ppt copy differs only in element typing. Preview-only.
+          analysis = (await analyzer.analyzePages(
+            file.selectedPages
+          )) as unknown as readonly DocumentAnalysis[]
+        } finally {
+          try { analyzer.dispose() } catch { /* ignore */ }
+        }
         set((s) => ({
           isAnalyzing: false,
           files: s.files.map((f) => f.id === fileId ? { ...f, status: "analyzed" as const, analysis } : f),
@@ -291,26 +320,73 @@ export const usePdfToPptStore = create<PdfToPptStore>((set, get) => ({
           batchProgress: { totalFiles: allJobs.length, completedFiles, currentFileIndex: i, currentFileName: file.name, overallProgress: (completedFiles / allJobs.length) * 100, fileProgress: 0 },
         }))
 
-        try {
-          const engineInstance = getEngine()
-          const result = await engineInstance.convertToPresentation(
-            file.file, file.selectedPages, state.settings, file.name, file.password || undefined,
-            (progress, message) => {
-              const overallProgress = ((completedFiles + progress / 100) / allJobs.length) * 100
-              set((s) => ({
-                totalProgress: overallProgress, currentMessage: message,
-                jobs: s.jobs.map((j) => j.id === job.id ? { ...j, progress, message } : j),
-              }))
-            }
+        const targetFormat: ConversionTargetFormat =
+          state.pptMode === "editable" ? "pptx-editable" : "pptx-visual"
+        const localWarnings: string[] = []
+        if (file.selectedPages.length < file.pageCount) {
+          localWarnings.push(
+            "Page selection is not applied by server conversion yet: the full document was converted."
           )
+        }
+        if (state.settings.outputFormat !== "pptx") {
+          localWarnings.push(
+            `Output format "${state.settings.outputFormat}" is not produced by the server; a real .pptx file was created instead (no renamed files).`
+          )
+        }
+        if (state.settings.conversionMode === "ocr") {
+          localWarnings.push(
+            "OCR mode is not available on the conversion server; scanned PDFs will be reported as an error instead of producing empty slides."
+          )
+        }
+        localWarnings.push(
+          state.pptMode === "visual"
+            ? "Visual mode: slides are page images — pixel-perfect, but not editable or text-searchable."
+            : "Editable mode: text boxes are reconstructed — fonts, shapes and backgrounds are approximate."
+        )
+
+        try {
+          activeConversion = new AbortController()
           set((s) => ({
-            jobs: s.jobs.map((j) => j.id === job.id ? { ...j, status: "completed" as const, progress: 100, message: "Done", result, completedAt: Date.now() } : j),
+            jobs: s.jobs.map((j) => j.id === job.id ? { ...j, progress: 20, message: "Uploading to conversion server..." } : j),
+            currentMessage: "Converting on server...",
+          }))
+          const serverResult = await convertPdfOnServer(
+            file.file,
+            file.name,
+            targetFormat,
+            { signal: activeConversion.signal }
+          )
+          const pageCount = serverResult.pageCount ?? file.pageCount
+          const result: ConversionResult = {
+            blob: serverResult.blob,
+            filename: serverResult.fileName,
+            format: "pptx",
+            pageCount,
+            slideCount: pageCount,
+            elementCount: 0,
+            url: URL.createObjectURL(serverResult.blob),
+          }
+          const jobWarnings = [...localWarnings, ...serverResult.warnings]
+          set((s) => ({
+            warnings: jobWarnings,
+            jobs: s.jobs.map((j) => j.id === job.id ? { ...j, status: "completed" as const, progress: 100, message: "Done", result, warnings: jobWarnings, engine: serverResult.engine, qualityScore: serverResult.qualityScore, completedAt: Date.now() } : j),
           }))
         } catch (err) {
-          const msg = err instanceof Error ? err.message : "Conversion failed"
+          const msg =
+            err instanceof ConversionApiError
+              ? err.userMessage
+              : err instanceof Error
+                ? err.message
+                : "Conversion failed"
+          const cancelled =
+            err instanceof ConversionApiError && err.errorCode === "CANCELLED"
           set((s) => ({
-            jobs: s.jobs.map((j) => j.id === job.id ? { ...j, status: "failed" as const, error: msg, completedAt: Date.now() } : j),
+            error: cancelled ? s.error : msg,
+            jobs: s.jobs.map((j) => j.id === job.id ? { ...j, status: cancelled ? ("cancelled" as const) : ("failed" as const), error: msg, warnings: localWarnings, completedAt: Date.now() } : j),
           }))
+          if (cancelled) break
+        } finally {
+          activeConversion = null
         }
         completedFiles++
       }
@@ -319,7 +395,7 @@ export const usePdfToPptStore = create<PdfToPptStore>((set, get) => ({
     },
 
     cancelConversion: () => {
-      getEngine().cancel()
+      activeConversion?.abort()
       set((s) => ({
         isConverting: false, totalProgress: 0, batchProgress: null,
         jobs: s.jobs.map((j) => j.status === "queued" || j.status === "converting" ? { ...j, status: "cancelled" as const, error: "Cancelled", completedAt: Date.now() } : j),
@@ -350,6 +426,19 @@ export const usePdfToPptStore = create<PdfToPptStore>((set, get) => ({
 
     clearError: () => set({ error: null }),
 
+    setPptMode: (mode) => {
+      set({ pptMode: mode })
+      // Refresh the engine notice for the newly chosen mode.
+      void get().actions.checkServerHealth()
+    },
+
+    checkServerHealth: async () => {
+      const health = await checkConversionHealth()
+      const target: ConversionTargetFormat =
+        get().pptMode === "editable" ? "pptx-editable" : "pptx-visual"
+      set({ serverNotice: serverNoticeForTarget(health, target) })
+    },
+
     reset: () => set({
       files: [],
       selectedFileIds: [],
@@ -360,6 +449,8 @@ export const usePdfToPptStore = create<PdfToPptStore>((set, get) => ({
       currentMessage: "",
       error: null,
       batchProgress: null,
+      serverNotice: null,
+      warnings: [],
       previewFileId: null,
       previewPageIndex: 0,
     }),

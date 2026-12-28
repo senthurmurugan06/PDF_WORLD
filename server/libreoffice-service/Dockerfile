@@ -20,6 +20,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libreoffice-writer \
     libreoffice-calc \
     libreoffice-impress \
+    # NOTE (Phase 52): OCR needs the tesseract-ocr apt package.
+    # It is intentionally NOT added yet because this image change has
+    # not been build-tested; until then scanned PDFs return a
+    # structured SCANNED_PDF_OCR_UNAVAILABLE error. Adding
+    # "tesseract-ocr" to this apt list is the expected one-line fix,
+    # to be verified with a real docker build before shipping.
     # Utilities
     curl \
     procps \
@@ -66,7 +72,11 @@ ENV APP_ENV=production \
     TEMP_DIR=/tmp/pdfworld/libreoffice \
     OUTPUT_DIR=/tmp/pdfworld/output \
     API_HOST=0.0.0.0 \
-    API_PORT=8000
+    API_PORT=8000 \
+    # Licence gate (see LICENSES.md): the pdf2docx/PyMuPDF engine is
+    # AGPL/commercial dual-licensed. Production ships with it OFF
+    # until the owner records the AGPL-vs-commercial decision.
+    ENABLE_AGPL_ENGINES=false
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
@@ -79,4 +89,4 @@ EXPOSE 8000
 USER libreoffice
 
 # Run the application
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]

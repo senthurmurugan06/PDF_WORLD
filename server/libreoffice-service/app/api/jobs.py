@@ -26,7 +26,7 @@ logger = ServiceLogger("libreoffice-service.api.jobs")
 async def get_job_status(job_id: str):
     """Get the status of a conversion job."""
     from ..services import JobService
-    from ..app import get_services
+    from ..main import get_services
 
     services = get_services()
     job_service: JobService = services["jobs"]
@@ -65,7 +65,7 @@ async def get_job_status(job_id: str):
 async def cancel_job(job_id: str):
     """Cancel a conversion job."""
     from ..services import JobService
-    from ..app import get_services
+    from ..main import get_services
 
     services = get_services()
     job_service: JobService = services["jobs"]
@@ -96,7 +96,7 @@ async def cancel_job(job_id: str):
 async def list_jobs(limit: int = 50):
     """List recent jobs."""
     from ..services import JobService
-    from ..app import get_services
+    from ..main import get_services
 
     services = get_services()
     job_service: JobService = services["jobs"]

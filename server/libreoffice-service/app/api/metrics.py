@@ -28,7 +28,7 @@ _start_time = time.time()
 async def get_metrics():
     """Get service metrics."""
     from ..services import JobService
-    from ..app import get_services
+    from ..main import get_services
 
     services = get_services()
     job_service: JobService = services["jobs"]
@@ -61,7 +61,7 @@ async def get_metrics():
 async def get_storage_metrics():
     """Get storage metrics."""
     from ..services import StorageService
-    from ..app import get_services
+    from ..main import get_services
 
     services = get_services()
     storage: StorageService = services["storage"]

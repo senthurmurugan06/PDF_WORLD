@@ -48,6 +48,16 @@ export default function PdfToPptProgress() {
                 {job.status === "failed" && job.error}
                 {job.status === "cancelled" && "Cancelled"}
               </p>
+              {job.warnings && job.warnings.length > 0 && (
+                <ul className="mt-0.5 space-y-0.5">
+                  {job.warnings.map((w, i) => (
+                    <li key={i} className="text-[10px] text-amber-600">⚠ {w}</li>
+                  ))}
+                </ul>
+              )}
+              {job.status === "completed" && job.engine && (
+                <p className="text-[10px] text-muted-foreground">Engine: {job.engine}{typeof job.qualityScore === "number" ? ` · quality ${Math.round(job.qualityScore)}` : ""}</p>
+              )}
             </div>
             {job.status === "converting" && <span className="text-xs text-muted-foreground shrink-0">{Math.round(job.progress)}%</span>}
             {job.status === "completed" && job.result && <Button variant="ghost" size="sm" className="h-6 text-xs text-blue-600" onClick={() => downloadResult(job.id)}>Download</Button>}

@@ -178,7 +178,7 @@ class ValidationService:
         """Validate PDF output file."""
         try:
             with open(file_path, "rb") as f:
-                header = f.read(5)
+                header = f.read(len(settings.quality.expected_pdf_header))
 
             if header != settings.quality.expected_pdf_header:
                 raise ValidationError("Output is not a valid PDF file (bad header)")

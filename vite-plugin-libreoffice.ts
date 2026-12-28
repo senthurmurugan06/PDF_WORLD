@@ -81,11 +81,22 @@ export function libreOfficeServerPlugin() {
 
       console.log('[PDFWorld] Starting LibreOffice conversion server...');
 
-      serverProcess = spawn('npx', ['tsx', SERVER_PATH], {
+      // Windows cannot spawn 'npx' directly (it is npx.cmd and spawn
+      // without a shell fails with ENOENT), which previously meant the
+      // helper server silently never started on Windows and every
+      // conversion fell back to the low-fidelity browser engine.
+      const isWindows = process.platform === 'win32';
+      const npxCommand = isWindows ? 'npx.cmd' : 'npx';
+
+      serverProcess = spawn(npxCommand, ['tsx', isWindows ? `"${SERVER_PATH}"` : SERVER_PATH], {
         stdio: 'pipe',
+        // .cmd shims need a shell on Windows; quote the script path so
+        // project folders containing spaces still work.
+        shell: isWindows,
         env: {
           ...process.env,
           PORT: String(SERVER_PORT),
+          PDFWORLD_PORT: String(SERVER_PORT),
         },
       });
 

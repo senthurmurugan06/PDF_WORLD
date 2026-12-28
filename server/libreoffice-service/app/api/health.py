@@ -28,7 +28,7 @@ _start_time = time.time()
 )
 async def health_check():
     """Health check endpoint."""
-    from ..app import get_services
+    from ..main import get_services
 
     services = get_services()
     converter = services["converter"]
@@ -64,7 +64,7 @@ async def version_info():
     """Version information endpoint."""
     import sys
 
-    from ..app import get_services
+    from ..main import get_services
 
     services = get_services()
     converter = services["converter"]
@@ -87,7 +87,7 @@ async def version_info():
 )
 async def readiness_check():
     """Kubernetes readiness probe."""
-    from ..app import get_services
+    from ..main import get_services
 
     services = get_services()
     converter = services["converter"]

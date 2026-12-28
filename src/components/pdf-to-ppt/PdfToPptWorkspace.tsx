@@ -9,6 +9,7 @@ import { usePdfToPptStore } from "@/store/pdfToPptStore"
 import { usePdfToPptUpload } from "@/hooks/usePdfToPptUpload"
 import { usePdfToPptConversion } from "@/hooks/usePdfToPptConversion"
 import PdfToPptToolbar from "./PdfToPptToolbar"
+import ConversionServerNotice from "@/components/pdf-conversion/ConversionServerNotice"
 import PdfToPptSidebar from "./PdfToPptSidebar"
 import PdfToPptPreview from "./PdfToPptPreview"
 import PdfToPptSettings from "./PdfToPptSettings"
@@ -21,6 +22,7 @@ interface PdfToPptWorkspaceProps {
 
 export default function PdfToPptWorkspace({ onCancel }: PdfToPptWorkspaceProps) {
   const showSettings = usePdfToPptStore((s) => s.showSettings)
+  const serverNotice = usePdfToPptStore((s) => s.serverNotice)
   const files = usePdfToPptStore((s) => s.files)
   const { handleDrop } = usePdfToPptUpload()
   const { startConversion, canConvert } = usePdfToPptConversion()
@@ -41,6 +43,11 @@ export default function PdfToPptWorkspace({ onCancel }: PdfToPptWorkspaceProps) 
     return () => window.removeEventListener("keydown", handler)
   }, [onCancel, canConvert, startConversion])
 
+  // Health-aware UI: surface unreachable / licence-gated engine up front
+  useEffect(() => {
+    void usePdfToPptStore.getState().actions.checkServerHealth()
+  }, [])
+
   // Reset store on unmount
   useEffect(() => {
     return () => {
@@ -55,12 +62,13 @@ export default function PdfToPptWorkspace({ onCancel }: PdfToPptWorkspaceProps) 
           <div className="w-8 h-8 rounded bg-orange-500 flex items-center justify-center"><span className="text-white font-bold text-sm">PPT</span></div>
           <div>
             <h1 className="text-sm font-semibold">PDF to PowerPoint</h1>
-            <p className="text-xs text-muted-foreground">Convert PDFs to editable PowerPoint presentations</p>
+            <p className="text-xs text-muted-foreground">Convert PDFs to PowerPoint — visual (exact look) or editable (approximate)</p>
           </div>
         </div>
         <Button variant="outline" size="sm" onClick={onCancel}><X className="h-4 w-4 mr-1" /> Close</Button>
       </div>
       <PdfToPptToolbar />
+      <ConversionServerNotice notice={serverNotice} />
       <div className="flex-1 flex overflow-hidden relative">
         <PdfToPptSidebar />
         <PdfToPptPreview />
