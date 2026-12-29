@@ -81,8 +81,8 @@ export function AiSummaryToolbar({ onCancel }: AiSummaryToolbarProps) {
   }, [actions])
 
   return (
-    <div className="flex items-center justify-between border-b border-border px-4 py-2 bg-card">
-      <div className="flex items-center gap-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-2 bg-card">
+      <div className="flex flex-wrap items-center gap-2 min-w-0">
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
@@ -154,7 +154,7 @@ export function AiSummaryToolbar({ onCancel }: AiSummaryToolbarProps) {
         </Select>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 min-w-0">
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>

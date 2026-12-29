@@ -6,6 +6,7 @@ import { useCallback, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useAiChatStore } from "@/store/aiChatStore";
 import { createPdfChatEngine } from "@/lib/aiChatPdfEngine";
+import { formatAiUnknownError, isKeylessProvider } from "@/lib/aiProviderHttp";
 import type {
   AiChatDocument,
   ChatMessage,
@@ -176,7 +177,7 @@ export function useAiChat() {
       store.addMessage(userMessage);
 
       const provider = store.settings.provider;
-      if (!provider.apiKey && provider.provider !== "ollama") {
+      if (!provider.apiKey && !isKeylessProvider(provider.provider)) {
         store.addMessage({
           id: nextMessageId(),
           role: "assistant",
@@ -267,7 +268,7 @@ export function useAiChat() {
         store.setStatus("ready");
       } catch (err) {
         store.updateMessage(assistantMessageId, {
-          content: fullResponse || `Error: ${err instanceof Error ? err.message : "Generation failed"}`,
+          content: fullResponse || `Error: ${formatAiUnknownError(err, "Generation failed. Please try again.")}`,
           isStreaming: false,
         });
         store.setIsStreaming(false);

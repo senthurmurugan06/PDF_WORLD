@@ -4,7 +4,7 @@
 
 // --- AI Provider Types ---
 
-export type AiProvider = "openai" | "gemini" | "claude" | "ollama"
+export type AiProvider = "openai" | "gemini" | "claude" | "ollama" | "grok" | "groq"
 
 export type AiModel = {
   readonly id: string
@@ -297,10 +297,12 @@ export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   customFileName: "",
 }
 
+// Default = inbuilt Groq (PDF World AI): backend key, visitors enter no
+// API key and never need to open Settings. Own-key providers stay in Settings.
 export const DEFAULT_PROVIDER_CONFIG: AiProviderConfig = {
-  provider: "openai",
+  provider: "groq",
   apiKey: "",
-  model: "gpt-4o",
+  model: "openai/gpt-oss-120b",
   temperature: 0.3,
   maxTokens: 4096,
   streaming: true,
@@ -375,10 +377,12 @@ export const LANGUAGE_LABELS: Record<SummaryLanguage, string> = {
 }
 
 export const PROVIDER_LABELS: Record<AiProvider, string> = {
+  groq: "Groq (PDF World AI)",
   openai: "OpenAI",
   gemini: "Google Gemini",
   claude: "Anthropic Claude",
   ollama: "Ollama (Local)",
+  grok: "Grok (xAI)",
 }
 
 export const DEFAULT_MODELS: Record<AiProvider, readonly AiModel[]> = {
@@ -394,6 +398,14 @@ export const DEFAULT_MODELS: Record<AiProvider, readonly AiModel[]> = {
   claude: [
     { id: "claude-sonnet-4-20250514", name: "Claude Sonnet 4", provider: "claude", maxTokens: 200000, supportsStreaming: true },
     { id: "claude-3-5-haiku-20241022", name: "Claude 3.5 Haiku", provider: "claude", maxTokens: 200000, supportsStreaming: true },
+  ],
+  grok: [
+    { id: "grok-4.3", name: "Grok 4.3 (1M context, lower cost)", provider: "grok", maxTokens: 1000000, supportsStreaming: true },
+    { id: "grok-4.7", name: "Grok 4.7 (flagship)", provider: "grok", maxTokens: 500000, supportsStreaming: true },
+  ],
+  groq: [
+    { id: "openai/gpt-oss-120b", name: "GPT-OSS 120B (best quality)", provider: "groq", maxTokens: 131072, supportsStreaming: true },
+    { id: "openai/gpt-oss-20b", name: "GPT-OSS 20B (fast)", provider: "groq", maxTokens: 131072, supportsStreaming: true },
   ],
   ollama: [
     { id: "llama3.1", name: "Llama 3.1", provider: "ollama", maxTokens: 128000, supportsStreaming: true },

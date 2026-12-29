@@ -66,3 +66,72 @@
     font-family: 'Inter', sans-serif;
   }
 }
+
+/*
+ * Tool workspace shell (professional app layout).
+ *
+ * Workspaces are built as h-full / flex-1 / min-h-0 column layouts with
+ * internal ScrollAreas, but they were mounted in an unbounded page
+ * container: a long result (e.g. a full Tamil translation) stretched
+ * the workspace, its sibling preview/sidebar columns and the whole
+ * document to the result's height, leaving huge blank columns and
+ * page-level scrolling through emptiness.
+ *
+ * The shell gives every tool a fixed viewport-height region below the
+ * 64px navbar and the compact tool header. Columns scroll internally;
+ * the document itself does not grow with tool content. The site footer
+ * is hidden while a workspace is open (standard tool-app behaviour);
+ * it returns on the upload/landing state.
+ */
+@layer components {
+  .tool-workspace-shell {
+    /* 100dvh - navbar (64px) - compact header row + page padding (~68px) */
+    height: calc(100dvh - 140px);
+    min-height: 540px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid hsl(var(--border));
+    border-radius: 1.5rem;
+    background: hsl(var(--muted) / 0.35);
+    box-shadow: 0 10px 30px rgb(0 0 0 / 0.06);
+  }
+
+  /* The mounted workspace / settings / processing / success view fills
+     the shell and may scroll internally, never stretching the page. */
+  .tool-workspace-shell > * {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    width: 100%;
+  }
+
+  .tool-workspace-shell > div {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  /* Generic configure card: natural height, centred, scrolls internally
+     when its options exceed the shell — no stretched blank card. */
+  .tool-workspace-shell > .tool-settings-card {
+    align-self: center;
+    flex: 0 1 auto;
+    width: calc(100% - 2rem);
+    max-height: calc(100% - 3rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  @media (max-width: 767px) {
+    .tool-workspace-shell {
+      height: calc(100dvh - 137px);
+      min-height: 480px;
+      border-radius: 1rem;
+    }
+  }
+
+  /* No footer mid-workspace; it belongs to landing/upload pages. */
+  body:has(.tool-workspace-shell) footer {
+    display: none;
+  }
+}

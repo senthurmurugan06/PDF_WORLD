@@ -94,13 +94,23 @@ export function AiSummarySettings({ open, onOpenChange }: AiSummarySettingsProps
                 </Select>
               </div>
 
-              {providerConfig.provider !== "ollama" && (
+              {providerConfig.provider === "groq" && (
+                <p className="text-xs text-muted-foreground">
+                  Powered by PDF World — no API key needed.
+                </p>
+              )}
+
+              {providerConfig.provider !== "ollama" && providerConfig.provider !== "groq" && (
                 <div>
                   <Label className="text-xs">API Key</Label>
                   <Input
                     type="password"
                     className="mt-1"
-                    placeholder="Enter your API key"
+                    placeholder={
+                      providerConfig.provider === "grok"
+                        ? "Enter your xAI API key (from console.x.ai)"
+                        : "Enter your API key"
+                    }
                     value={providerConfig.apiKey}
                     onChange={(e) =>
                       actions.setProviderConfig({ apiKey: e.target.value })

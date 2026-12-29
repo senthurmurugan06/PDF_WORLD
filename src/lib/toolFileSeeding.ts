@@ -9,19 +9,6 @@
 // the user just selected, and never duplicated.
 // ============================================================
 
-import { usePdfToImageStore } from "@/store/pdfToImageStore"
-import { usePdfToWordStore } from "@/store/pdfToWordStore"
-import { usePdfToPptStore } from "@/store/pdfToPptStore"
-import { usePdfToExcelStore } from "@/store/pdfToExcelStore"
-import { usePdfAToPdfStore } from "@/store/pdfAToPdfStore"
-import { useSplitPdfStore } from "@/store/splitPdfStore"
-import { useRemovePagesStore } from "@/store/removePagesStore"
-import { useExtractPagesStore } from "@/store/extractPagesStore"
-import { useOrganizePdfStore } from "@/store/organizePdfStore"
-import { useUnlockPdfStore } from "@/store/unlockPdfStore"
-import { useProtectPdfStore } from "@/store/protectPdfStore"
-import { useAiSummarizerStore } from "@/store/aiSummarizerStore"
-import { useTranslatePdfStore } from "@/store/translatePdfStore"
 
 /** Identity used to recognise "the same file" across selections. */
 export function fileIdentityKey(file: { name: string; size: number }): string {
@@ -61,57 +48,74 @@ interface SeedTarget {
   add: (file: File) => Promise<void>
 }
 
-function seedTargetFor(toolId: string | undefined): SeedTarget | null {
+// Stores are imported dynamically, one per tool: statically importing
+// all twelve dragged every workspace engine into every tool page.
+const SEEDED_TOOL_IDS = new Set<string>()
+
+async function seedTargetFor(toolId: string | undefined): Promise<SeedTarget | null> {
   switch (toolId) {
     case "pdf-to-jpg": {
+      const { usePdfToImageStore } = await import("@/store/pdfToImageStore")
       const s = usePdfToImageStore.getState()
       return { existing: s.files, clear: s.actions.clearFiles, add: (f) => s.actions.addFile(f) }
     }
     case "pdf-to-word": {
+      const { usePdfToWordStore } = await import("@/store/pdfToWordStore")
       const s = usePdfToWordStore.getState()
       return { existing: s.files, clear: s.actions.clearFiles, add: (f) => s.actions.addFile(f) }
     }
     case "pdf-to-powerpoint": {
+      const { usePdfToPptStore } = await import("@/store/pdfToPptStore")
       const s = usePdfToPptStore.getState()
       return { existing: s.files, clear: s.actions.clearFiles, add: (f) => s.actions.addFile(f) }
     }
     case "pdf-to-excel": {
+      const { usePdfToExcelStore } = await import("@/store/pdfToExcelStore")
       const s = usePdfToExcelStore.getState()
       return { existing: s.files, clear: s.actions.clearFiles, add: (f) => s.actions.addFile(f) }
     }
     case "pdf-to-pdfa": {
+      const { usePdfAToPdfStore } = await import("@/store/pdfAToPdfStore")
       const s = usePdfAToPdfStore.getState()
       return { existing: s.files, clear: s.actions.clearFiles, add: (f) => s.actions.addFile(f) }
     }
     case "split-pdf": {
+      const { useSplitPdfStore } = await import("@/store/splitPdfStore")
       const s = useSplitPdfStore.getState()
       return { existing: s.files, clear: s.actions.clearFiles, add: (f) => s.actions.addFile(f) }
     }
     case "remove-pages": {
+      const { useRemovePagesStore } = await import("@/store/removePagesStore")
       const s = useRemovePagesStore.getState()
       return { existing: s.documents, clear: s.actions.clearDocuments, add: (f) => s.actions.addDocument(f) }
     }
     case "extract-pages": {
+      const { useExtractPagesStore } = await import("@/store/extractPagesStore")
       const s = useExtractPagesStore.getState()
       return { existing: s.documents, clear: s.actions.clearDocuments, add: (f) => s.actions.addDocument(f) }
     }
     case "organize-pdf": {
+      const { useOrganizePdfStore } = await import("@/store/organizePdfStore")
       const s = useOrganizePdfStore.getState()
       return { existing: s.documents, clear: s.actions.clearDocuments, add: (f) => s.actions.addDocument(f) }
     }
     case "unlock-pdf": {
+      const { useUnlockPdfStore } = await import("@/store/unlockPdfStore")
       const s = useUnlockPdfStore.getState()
       return { existing: s.files, clear: s.actions.clearFiles, add: (f) => s.actions.addFile(f) }
     }
     case "protect-pdf": {
+      const { useProtectPdfStore } = await import("@/store/protectPdfStore")
       const s = useProtectPdfStore.getState()
       return { existing: s.files, clear: s.actions.clearFiles, add: (f) => s.actions.addFile(f) }
     }
     case "ai-summarizer": {
+      const { useAiSummarizerStore } = await import("@/store/aiSummarizerStore")
       const s = useAiSummarizerStore.getState()
       return { existing: s.files, clear: s.actions.clearFiles, add: (f) => s.actions.addFile(f) }
     }
     case "translate-pdf": {
+      const { useTranslatePdfStore } = await import("@/store/translatePdfStore")
       const s = useTranslatePdfStore.getState()
       return { existing: s.files, clear: s.actions.clearFiles, add: (f) => s.actions.addFile(f) }
     }
@@ -131,7 +135,8 @@ export async function seedWorkspaceStore(
   toolId: string | undefined,
   selectedFiles: readonly File[],
 ): Promise<void> {
-  const target = seedTargetFor(toolId)
+  const target = await seedTargetFor(toolId)
+  if (target && toolId) SEEDED_TOOL_IDS.add(toolId)
   if (!target || selectedFiles.length === 0) return
   const selection = dedupeFiles(selectedFiles)
   if (selectionMatchesExisting(selection, target.existing)) return
@@ -171,18 +176,14 @@ export function syncSelectionToStore(
  * re-run (its deps are unchanged), leaving an empty workspace that
  * asks for the same file again — the Phase 53.1 root cause.
  */
-export function clearSeededStores(): void {
-  usePdfToImageStore.getState().actions.clearFiles()
-  usePdfToWordStore.getState().actions.clearFiles()
-  usePdfToPptStore.getState().actions.clearFiles()
-  usePdfToExcelStore.getState().actions.clearFiles()
-  usePdfAToPdfStore.getState().actions.clearFiles()
-  useSplitPdfStore.getState().actions.clearFiles()
-  useRemovePagesStore.getState().actions.clearDocuments()
-  useExtractPagesStore.getState().actions.clearDocuments()
-  useOrganizePdfStore.getState().actions.clearDocuments()
-  useUnlockPdfStore.getState().actions.clearFiles()
-  useProtectPdfStore.getState().actions.clearFiles()
-  useAiSummarizerStore.getState().actions.clearFiles()
-  useTranslatePdfStore.getState().actions.clearFiles()
+export async function clearSeededStores(): Promise<void> {
+  // Only stores seeded this session can hold a previous selection;
+  // clearing just those avoids loading all twelve store chunks on
+  // every tool-page mount.
+  const seeded = [...SEEDED_TOOL_IDS]
+  SEEDED_TOOL_IDS.clear()
+  await Promise.all(seeded.map(async (toolId) => {
+    const target = await seedTargetFor(toolId)
+    target?.clear()
+  }))
 }

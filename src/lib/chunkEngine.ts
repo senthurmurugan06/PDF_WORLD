@@ -28,10 +28,10 @@ class ClientChunkEngine implements ChunkEngine {
     let currentHeadings: string[] = []
     let chunkIndex = 0
 
-    for (const page of pages) {
-      const pageText = page.text
+    for (const page of pages ?? []) {
+      const pageText = page?.text ?? ""
 
-      if (page.headings.length > 0) {
+      if ((page?.headings?.length ?? 0) > 0) {
         for (const heading of page.headings) {
           if (heading.level <= 2) {
             currentHeadings = [heading.text]
@@ -65,7 +65,7 @@ class ClientChunkEngine implements ChunkEngine {
         chunkIndex,
         currentText,
         currentChunkStart,
-        pages.length,
+        pages?.length ?? 0,
         currentHeadings
       ))
     }

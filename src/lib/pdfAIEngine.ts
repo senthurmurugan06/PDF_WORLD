@@ -112,9 +112,11 @@ class ClientPdfAIEngine implements PdfAIEngine {
       height: p.height,
       tables: [] as readonly { rows: string[][]; columns: number }[],
       lists: [] as readonly { type: "bullet" | "numbered"; items: string[] }[],
+      headings: [],
       images: [] as readonly { x: number; y: number; width: number; height: number }[],
       hasText: p.hasText,
       hasImages: p.hasImages,
+      textLength: p.textItems.map((t) => t.text).join(" ").length,
     })) as unknown as readonly ExtractedPage[]
 
     return {
@@ -148,9 +150,11 @@ class ClientPdfAIEngine implements PdfAIEngine {
       height: p.height,
       tables: [],
       lists: [],
+      headings: [],
       images: [],
       hasText: p.hasText,
       hasImages: p.hasImages,
+      textLength: p.textItems.map((t) => t.text).join(" ").length,
     })) as unknown as readonly ExtractedPage[]
   }
 
@@ -210,15 +214,20 @@ class ClientPdfAIEngine implements PdfAIEngine {
 
     onProgress?.(90, "Extracting key information...")
 
+    // Extract from the summary, not the full text again: re-sending up
+    // to 8000 chars was a second token-heavy call in the same minute
+    // and a direct cause of Groq free-tier 429s (8K TPM). Trade-off:
+    // entities only in the document but absent from the summary can
+    // be missed.
     const smartExtractionPrompt = this.promptEngine.buildSmartExtractionPrompt(
-      fullText,
+      content,
       language
     )
 
     let smartExtraction: SmartExtraction
     try {
       smartExtraction = await this.summarizer.generateSmartExtraction(
-        fullText,
+        content,
         config,
         smartExtractionPrompt,
         signal

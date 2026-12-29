@@ -12,6 +12,7 @@ export type AIProvider =
   | 'anthropic'
   | 'azure'
   | 'ollama'
+  | 'grok'
   | 'local';
 
 export type ModelTier = 'small' | 'medium' | 'large' | 'xl';

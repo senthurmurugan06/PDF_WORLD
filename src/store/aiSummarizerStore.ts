@@ -20,6 +20,7 @@ import {
   type PdfAIEngine,
 } from "@/lib/pdfAIEngine"
 import { generateId } from "@/utils/comparisonUtils"
+import { formatAiUnknownError, isKeylessProvider } from "@/lib/aiProviderHttp"
 
 let engine: PdfAIEngine | null = null
 function getEngine(): PdfAIEngine {
@@ -174,7 +175,7 @@ export const useAiSummarizerStore = create<AiSummarizerStore>((set, get) => ({
         return
       }
 
-      if (!providerConfig.apiKey && providerConfig.provider !== "ollama") {
+      if (!providerConfig.apiKey && !isKeylessProvider(providerConfig.provider)) {
         set({ error: "Please configure your AI provider API key in Settings" })
         return
       }
@@ -240,7 +241,7 @@ export const useAiSummarizerStore = create<AiSummarizerStore>((set, get) => ({
         })
         get().actions.loadHistory()
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Summary generation failed"
+        const message = formatAiUnknownError(err, "Summary generation failed. Please try again.")
         set({
           isProcessing: false,
           error: message,

@@ -27,7 +27,7 @@ export function AiChatSidebar({ onOpen: _onOpen }: AiChatSidebarProps) {
   } = useAiChat();
 
   return (
-    <div className="w-56 border-r bg-background flex flex-col">
+    <div className="w-56 border-r bg-background hidden lg:flex flex-col">
       {/* New Chat Button */}
       <div className="p-2 border-b">
         <Button

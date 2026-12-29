@@ -208,10 +208,10 @@ export function TranslatePdfWorkspace({ onCancel }: TranslatePdfWorkspaceProps) 
               </div>
             </div>
           ) : (
-            <div className="flex-1 flex min-h-0">
+            <div className="flex-1 flex flex-col lg:flex-row min-h-0">
               <TranslatePdfViewer />
 
-              <div className="flex-1 flex flex-col min-h-0 border-l border-border">
+              <div className="flex-1 flex flex-col min-h-0 border-t lg:border-t-0 lg:border-l border-border">
                 {isProcessing && progress.status !== "completed" ? (
                   <div className="flex-1 flex items-center justify-center">
                     <div className="text-center">

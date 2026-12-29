@@ -173,7 +173,7 @@ export default function PdfToMarkdownWorkspace({
       {/* Main Content */}
       <div className="flex flex-1 min-h-0">
         {/* Left Sidebar */}
-        <div className="w-56 border-r flex flex-col bg-background">
+        <div className="w-56 border-r hidden lg:flex flex-col bg-background">
           <div className="p-2 border-b">
             <Button
               variant="outline"

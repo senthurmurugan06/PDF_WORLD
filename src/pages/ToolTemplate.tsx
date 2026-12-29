@@ -2,26 +2,28 @@ import { useState, useEffect, useRef, lazy, Suspense } from "react"
 import { useParams, Link } from "react-router-dom"
 import { motion, AnimatePresence } from "framer-motion"
 import { UploadArea } from "@/components/shared/UploadArea"
-import { CropPDFEditor } from "@/components/shared/CropPDFEditor"
-import { EditPDFWorkspace } from "@/components/edit-pdf/EditPDFWorkspace"
-import { PDFFormsWorkspace } from "@/components/pdf-forms/PDFFormsWorkspace"
-import { JPGToPdfWorkspace } from "@/components/jpg-to-pdf/JPGToPdfWorkspace"
-import PptToPdfWorkspace from "@/components/ppt-to-pdf/PptToPdfWorkspace"
-import ExcelToPdfWorkspace from "@/components/excel-to-pdf/ExcelToPdfWorkspace"
-import WordToPdfWorkspace from "@/components/word-to-pdf/WordToPdfWorkspace"
-import HtmlToPdfWorkspace from "@/components/html-to-pdf/HtmlToPdfWorkspace"
-import PdfToImageWorkspace from "@/components/pdf-to-image/PdfToImageWorkspace"
-import PdfToWordWorkspace from "@/components/pdf-to-word/PdfToWordWorkspace"
-import PdfToPptWorkspace from "@/components/pdf-to-ppt/PdfToPptWorkspace"
-import PdfToExcelWorkspace from "@/components/pdf-to-excel/PdfToExcelWorkspace"
-import PdfAWorkspace from "@/components/pdf-to-pdfa/PdfAWorkspace"
-import { SplitPdfWorkspace } from "@/components/split-pdf/SplitPdfWorkspace"
-import { RemovePdfWorkspace } from "@/components/remove-pages/RemovePdfWorkspace"
-import { ExtractPdfWorkspace } from "@/components/extract-pages/ExtractPdfWorkspace"
-import { OrganizePdfWorkspace } from "@/components/organize-pdf/OrganizePdfWorkspace"
-import { ScanPdfWorkspace } from "@/components/scan-pdf/ScanPdfWorkspace"
-import { UnlockPdfWorkspace } from "@/components/unlock-pdf/UnlockPdfWorkspace"
-import { ProtectPdfWorkspace } from "@/components/protect-pdf/ProtectPdfWorkspace"
+// Tool workspaces are lazy: opening one tool must not download every
+// workspace (and its engines) — that was a multi-MB initial bundle.
+const CropPDFEditor = lazy(() => import("@/components/shared/CropPDFEditor").then(m => ({ default: m.CropPDFEditor })))
+const EditPDFWorkspace = lazy(() => import("@/components/edit-pdf/EditPDFWorkspace").then(m => ({ default: m.EditPDFWorkspace })))
+const PDFFormsWorkspace = lazy(() => import("@/components/pdf-forms/PDFFormsWorkspace").then(m => ({ default: m.PDFFormsWorkspace })))
+const JPGToPdfWorkspace = lazy(() => import("@/components/jpg-to-pdf/JPGToPdfWorkspace").then(m => ({ default: m.JPGToPdfWorkspace })))
+const PptToPdfWorkspace = lazy(() => import("@/components/ppt-to-pdf/PptToPdfWorkspace"))
+const ExcelToPdfWorkspace = lazy(() => import("@/components/excel-to-pdf/ExcelToPdfWorkspace"))
+const WordToPdfWorkspace = lazy(() => import("@/components/word-to-pdf/WordToPdfWorkspace"))
+const HtmlToPdfWorkspace = lazy(() => import("@/components/html-to-pdf/HtmlToPdfWorkspace"))
+const PdfToImageWorkspace = lazy(() => import("@/components/pdf-to-image/PdfToImageWorkspace"))
+const PdfToWordWorkspace = lazy(() => import("@/components/pdf-to-word/PdfToWordWorkspace"))
+const PdfToPptWorkspace = lazy(() => import("@/components/pdf-to-ppt/PdfToPptWorkspace"))
+const PdfToExcelWorkspace = lazy(() => import("@/components/pdf-to-excel/PdfToExcelWorkspace"))
+const PdfAWorkspace = lazy(() => import("@/components/pdf-to-pdfa/PdfAWorkspace"))
+const SplitPdfWorkspace = lazy(() => import("@/components/split-pdf/SplitPdfWorkspace").then(m => ({ default: m.SplitPdfWorkspace })))
+const RemovePdfWorkspace = lazy(() => import("@/components/remove-pages/RemovePdfWorkspace").then(m => ({ default: m.RemovePdfWorkspace })))
+const ExtractPdfWorkspace = lazy(() => import("@/components/extract-pages/ExtractPdfWorkspace").then(m => ({ default: m.ExtractPdfWorkspace })))
+const OrganizePdfWorkspace = lazy(() => import("@/components/organize-pdf/OrganizePdfWorkspace").then(m => ({ default: m.OrganizePdfWorkspace })))
+const ScanPdfWorkspace = lazy(() => import("@/components/scan-pdf/ScanPdfWorkspace").then(m => ({ default: m.ScanPdfWorkspace })))
+const UnlockPdfWorkspace = lazy(() => import("@/components/unlock-pdf/UnlockPdfWorkspace").then(m => ({ default: m.UnlockPdfWorkspace })))
+const ProtectPdfWorkspace = lazy(() => import("@/components/protect-pdf/ProtectPdfWorkspace").then(m => ({ default: m.ProtectPdfWorkspace })))
 const SignPdfWorkspace = lazy(() => import("@/components/sign-pdf/SignPdfWorkspace").then(m => ({ default: m.SignPdfWorkspace })))
 const ComparePdfWorkspace = lazy(() => import("@/components/compare-pdf/ComparePdfWorkspace").then(m => ({ default: m.ComparePdfWorkspace })))
 const AiSummarizerWorkspace = lazy(() => import("@/components/ai-summarizer/AiSummarizerWorkspace").then(m => ({ default: m.AiSummarizerWorkspace })))
@@ -33,17 +35,12 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useToast } from "@/hooks/use-toast"
 import { Download, ArrowLeft, Loader2, FileCheck2, Settings2, AlignLeft, AlignCenter, AlignRight, Bold as BoldIcon, Type as FontIcon, Italic as ItalicIcon, Underline as UnderlineIcon, Plus, X, RotateCw } from "lucide-react"
-import {
-  imagesToPdf, wordToPdf, excelToPdf, pptToPdf, htmlToPdf,
-  mergePdfs, splitPdf, rotatePdf, compressPdf,
-  addPageNumbers, PageNumberOptions, addWatermark, WatermarkOptions, cropPdf, CropOptions, extractPages, removePages,
-  repairPdf, ocrPdf, redactPdf,
-  downloadBlob, ConversionResult, generatePdfFromText
+import type {
+  PageNumberOptions, WatermarkOptions, CropOptions, ConversionResult
 } from "@/lib/converters"
 import { addRecentFile, formatFileSize } from "@/lib/recentFiles"
 import { saveFileBlob } from "@/lib/fileStorage"
 import { conversionTracker, getFileFormat } from "@/lib/conversionTracker"
-import { pdfjsLib } from "@/lib/pdfjs"
 import { seedWorkspaceStore, dedupeFiles, clearSeededStores } from "@/lib/toolFileSeeding"
 
 type ToolState = "upload" | "settings" | "processing" | "success"
@@ -139,6 +136,13 @@ async function runConverter(
     };
   }
 ): Promise<ConversionResult | ConversionResult[]> {
+  // Heavy conversion engines load only when processing actually starts.
+  const {
+    imagesToPdf, wordToPdf, excelToPdf, pptToPdf, htmlToPdf,
+    mergePdfs, splitPdf, rotatePdf, compressPdf,
+    addPageNumbers, addWatermark, cropPdf, extractPages, removePages,
+    repairPdf, ocrPdf, redactPdf,
+  } = await import("@/lib/converters")
   switch (toolId) {
     // ── Image inputs ──────────────────────────────────────────────────────
     case "jpg-to-pdf":
@@ -301,6 +305,7 @@ export default function ToolTemplate() {
           if (file.type === "application/pdf") {
             try {
               const arrayBuffer = await file.arrayBuffer()
+              const { pdfjsLib } = await import("@/lib/pdfjs")
               const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer })
               const pdf = await loadingTask.promise
               totalPages += pdf.numPages
@@ -589,7 +594,8 @@ export default function ToolTemplate() {
   }
 
   // Only download when user explicitly clicks the button
-  const handleDownload = () => {
+  const handleDownload = async () => {
+    const { downloadBlob } = await import("@/lib/converters")
     convertedResults.forEach(r => downloadBlob(r.blob, r.filename))
     toast({ title: "Downloading!", description: "Your file(s) are being saved." })
   }
@@ -621,6 +627,7 @@ export default function ToolTemplate() {
     }, 200)
 
     try {
+      const { generatePdfFromText } = await import("@/lib/converters")
       const result = generatePdfFromText(
         editorTitle,
         editorContent,
@@ -696,24 +703,58 @@ export default function ToolTemplate() {
     }
   }
 
+  // Workspace states (settings/processing/success, plus the compare and
+  // create editors that live in the upload state) get a professional
+  // app layout: compact header + fixed viewport-height shell with
+  // internal column scrolling (see .tool-workspace-shell in index.css).
+  // The upload landing state keeps the hero header.
+  const isWorkspace =
+    currentState !== "upload" || toolId === "compare-pdf" || toolId === "create-pdf"
+
   return (
-    <div className="container mx-auto py-12 px-4 max-w-[1024px]">
-      <div className="mb-6">
-        <Button variant="ghost" asChild className="-ml-4 text-muted-foreground">
-          <Link to="/tools">
-            <ArrowLeft className="mr-2 w-4 h-4" /> Back to Tools
-          </Link>
-        </Button>
-      </div>
-
-      <div className="text-center mb-10">
-        <div className={`inline-flex p-4 rounded-2xl mb-6 ${tool.color}`}>
-          <tool.icon className="w-10 h-10" />
+    <div
+      className={
+        isWorkspace
+          ? "mx-auto w-full max-w-[1440px] px-3 sm:px-4 lg:px-6 pt-3 pb-3"
+          : "container mx-auto py-12 px-4 max-w-[1024px]"
+      }
+    >
+      {isWorkspace ? (
+        <div className="flex items-center gap-3 mb-3 min-w-0">
+          <Button variant="ghost" asChild className="-ml-2 text-muted-foreground shrink-0">
+            <Link to="/tools">
+              <ArrowLeft className="mr-2 w-4 h-4" /> Back to Tools
+            </Link>
+          </Button>
+          <div className={`hidden sm:inline-flex p-2 rounded-xl shrink-0 ${tool.color}`}>
+            <tool.icon className="w-5 h-5" />
+          </div>
+          <h1 className="text-xl font-bold truncate">{tool.name}</h1>
+          <p className="hidden lg:block text-sm text-muted-foreground truncate">
+            {tool.description}
+          </p>
         </div>
-        <h1 className="text-4xl font-extrabold mb-4">{tool.name}</h1>
-        <p className="text-lg text-muted-foreground max-w-2xl mx-auto">{tool.description}</p>
-      </div>
+      ) : (
+        <>
+          <div className="mb-6">
+            <Button variant="ghost" asChild className="-ml-4 text-muted-foreground">
+              <Link to="/tools">
+                <ArrowLeft className="mr-2 w-4 h-4" /> Back to Tools
+              </Link>
+            </Button>
+          </div>
 
+          <div className="text-center mb-10">
+            <div className={`inline-flex p-4 rounded-2xl mb-6 ${tool.color}`}>
+              <tool.icon className="w-10 h-10" />
+            </div>
+            <h1 className="text-4xl font-extrabold mb-4">{tool.name}</h1>
+            <p className="text-lg text-muted-foreground max-w-2xl mx-auto">{tool.description}</p>
+          </div>
+        </>
+      )}
+
+      <div className={isWorkspace ? "tool-workspace-shell" : undefined}>
       <AnimatePresence mode="wait">
         {currentState === "upload" && (
           <motion.div
@@ -721,10 +762,10 @@ export default function ToolTemplate() {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className="max-w-4xl mx-auto"
+            className={isWorkspace ? "w-full h-full min-h-0" : "max-w-4xl mx-auto"}
           >
             {toolId === "create-pdf" ? (
-              <div className="bg-card border rounded-[2rem] shadow-xl overflow-hidden flex flex-col h-[70vh]">
+              <div className="bg-card border rounded-[2rem] shadow-xl overflow-hidden flex flex-col h-full min-h-0">
                 {/* Editor Toolbar */}
                 <div className="border-b bg-muted/40 p-4 flex flex-col gap-4 shrink-0">
                   {/* Row 1: Document metadata & core styles */}
@@ -999,6 +1040,7 @@ export default function ToolTemplate() {
           </motion.div>
         )}
 
+        <Suspense fallback={<div className="flex items-center justify-center h-[60vh]"><Loader2 className="h-6 w-6 animate-spin" /></div>}>
         {currentState === "settings" && toolId === "edit-pdf" && (
           <EditPDFWorkspace files={files} onCancel={() => setCurrentState("upload")} />
         )}
@@ -1105,13 +1147,15 @@ export default function ToolTemplate() {
             </Suspense>
           )}
 
+        </Suspense>
+
           {currentState === "settings" && toolId !== "edit-pdf" && toolId !== "pdf-forms" && toolId !== "jpg-to-pdf" && toolId !== "word-to-pdf" && toolId !== "powerpoint-to-pdf" && toolId !== "excel-to-pdf" && toolId !== "html-to-pdf" && toolId !== "pdf-to-jpg" && toolId !== "pdf-to-word" && toolId !== "pdf-to-powerpoint" && toolId !== "pdf-to-excel" && toolId !== "pdf-to-pdfa" && toolId !== "split-pdf" && toolId !== "remove-pages" && toolId !== "extract-pages" && toolId !== "organize-pdf" && toolId !== "scan-pdf" && toolId !== "unlock-pdf" && toolId !== "protect-pdf" && toolId !== "sign-pdf" && toolId !== "compare-pdf" && toolId !== "ai-summarizer" && toolId !== "translate-pdf" && toolId !== "pdf-to-markdown" && toolId !== "ai-chat-pdf" && (
           <motion.div
             key="settings"
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className={`mx-auto bg-card rounded-3xl border shadow-sm p-8 transition-all duration-300 ${
+            className={`tool-settings-card mx-auto my-6 bg-card rounded-3xl border shadow-sm p-8 transition-all duration-300 ${
               (toolId === "add-page-numbers" || toolId === "add-watermark") ? "max-w-6xl" : "max-w-3xl"
             }`}
           >
@@ -1165,7 +1209,7 @@ export default function ToolTemplate() {
             <div className={(toolId === "add-page-numbers" || toolId === "add-watermark" || toolId === "crop-pdf") ? "grid grid-cols-1 lg:grid-cols-3 gap-8 items-start mt-6" : ""}>
               <div className={(toolId === "add-page-numbers" || toolId === "add-watermark" || toolId === "crop-pdf") ? "lg:col-span-2" : ""}>
                 {toolId === "crop-pdf" && pageItems.length > 0 ? (
-                  <CropPDFEditor
+                  <Suspense fallback={<div className="flex items-center justify-center h-40"><Loader2 className="h-6 w-6 animate-spin" /></div>}><CropPDFEditor
                     files={files}
                     pageItems={pageItems}
                     cropCurrentPage={cropCurrentPage}
@@ -1173,7 +1217,7 @@ export default function ToolTemplate() {
                     cropTotalPages={cropTotalPages}
                     cropBoxes={cropBoxes}
                     setCropBoxes={setCropBoxes}
-                  />
+                  /></Suspense>
                 ) : (
                 <div className={(toolId === "rotate-pdf" || toolId === "add-page-numbers" || toolId === "add-watermark") ? "grid grid-cols-2 sm:grid-cols-3 gap-6 justify-center mt-6" : "space-y-2"}>
                   {(toolId === "rotate-pdf" || toolId === "add-page-numbers" || toolId === "add-watermark") ? (
@@ -1693,7 +1737,7 @@ export default function ToolTemplate() {
             initial={{ opacity: 0, scale: 0.95 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.95 }}
-            className="max-w-md mx-auto text-center"
+            className="max-w-md mx-auto my-10 text-center"
           >
             <div className="bg-card p-12 rounded-3xl border shadow-sm flex flex-col items-center">
               <Loader2 className="w-12 h-12 text-primary animate-spin mb-6" />
@@ -1727,7 +1771,7 @@ export default function ToolTemplate() {
               key="success"
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
-              className="max-w-xl mx-auto text-center"
+              className="max-w-xl mx-auto my-10 text-center"
             >
               <div className="bg-card p-8 sm:p-12 rounded-3xl border shadow-lg flex flex-col items-center">
                 <div className="w-20 h-20 bg-success/15 rounded-full flex items-center justify-center mb-6">
@@ -1769,6 +1813,7 @@ export default function ToolTemplate() {
           )
         })()}
       </AnimatePresence>
+      </div>
     </div>
   )
 }
@@ -2003,6 +2048,7 @@ export function PdfThumbnail({
         setError(false)
         setLoading(true)
         const arrayBuffer = await file.arrayBuffer()
+        const { pdfjsLib } = await import("@/lib/pdfjs")
         const loadingTask = pdfjsLib.getDocument({ data: arrayBuffer })
         const pdf = await loadingTask.promise
         if (!active) return

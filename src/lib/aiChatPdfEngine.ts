@@ -13,6 +13,7 @@ import type {
   AiChatSettings,
 } from "@/types/aiChat";
 import type { AiProviderConfig } from "@/types/aiSummarizer";
+import { throwIfAiErrorPayload, requireAiContent, getGroqProxyUrl, isKeylessProvider, formatAiNetworkError, aiProviderHttpError, withRateLimitRetry, isAbortError } from "./aiProviderHttp";
 
 export function createPdfChatEngine(): IPdfChatEngine {
   const parser = createDocumentParser();
@@ -146,7 +147,7 @@ export function createPdfChatEngine(): IPdfChatEngine {
     conversationHistory: ChatMessage[],
     config: AiProviderConfig
   ): AsyncGenerator<string> {
-    if (!config.apiKey && config.provider !== "ollama") {
+    if (!config.apiKey && !isKeylessProvider(config.provider)) {
       throw new Error(
         "Please configure your AI provider API key in Settings before asking questions."
       );
@@ -159,19 +160,29 @@ export function createPdfChatEngine(): IPdfChatEngine {
     const headers = getHeaders(config);
     const body = getRequestBody(config, systemPrompt, userPrompt, true);
 
-    const response = await fetch(apiUrl, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-      signal: abortController?.signal,
-    });
-
-    if (!response.ok) {
-      const error = await response.text();
-      throw new Error(`AI provider error: ${response.status} - ${error}`);
-    }
+    // Single pause-and-retry on rate limit, before streaming starts.
+    const response: Response = await withRateLimitRetry(async () => {
+      let res: Response;
+      try {
+        res = await fetch(apiUrl, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+          signal: abortController?.signal,
+        });
+      } catch (e) {
+        if (isAbortError(e)) throw e;
+        throw new Error(formatAiNetworkError(config.provider, e));
+      }
+      if (!res.ok) {
+        const error = await res.text();
+        throw aiProviderHttpError(config.provider, res, error);
+      }
+      return res;
+    }, { maxRetries: 1, signal: abortController?.signal });
 
     if (config.streaming !== false) {
+      let streamed = "";
       const reader = response.body?.getReader();
       const decoder = new TextDecoder();
 
@@ -186,12 +197,13 @@ export function createPdfChatEngine(): IPdfChatEngine {
           for (const line of lines) {
             if (line.startsWith("data: ")) {
               const data = line.slice(6);
-              if (data === "[DONE]") return;
+              if (data === "[DONE]") { requireAiContent(config.provider, streamed); return; }
 
               try {
                 const parsed = JSON.parse(data);
+                throwIfAiErrorPayload(config.provider, parsed);
                 const text = extractStreamChunk(config, parsed);
-                if (text) yield text;
+                if (text) { streamed += text; yield text; }
               } catch {
                 // Skip invalid JSON
               }
@@ -199,10 +211,11 @@ export function createPdfChatEngine(): IPdfChatEngine {
           }
         }
       }
+      requireAiContent(config.provider, streamed);
     } else {
       const data = await response.json();
-      const text = extractResponse(config, data);
-      yield text;
+      throwIfAiErrorPayload(config.provider, data);
+      yield requireAiContent(config.provider, extractResponse(config, data));
     }
   };
 
@@ -239,6 +252,10 @@ function getApiUrl(config: AiProviderConfig): string {
       return `https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent?key=${config.apiKey}`;
     case "claude":
       return "https://api.anthropic.com/v1/messages";
+    case "grok":
+      return `${config.baseUrl || "https://api.x.ai"}/v1/chat/completions`;
+    case "groq":
+      return getGroqProxyUrl(config.baseUrl);
     case "ollama":
       return `${config.baseUrl || "http://localhost:11434"}/api/chat`;
     default:
@@ -249,10 +266,12 @@ function getApiUrl(config: AiProviderConfig): string {
 function getHeaders(config: AiProviderConfig): Record<string, string> {
   switch (config.provider) {
     case "openai":
+    case "grok":
       return {
         "Content-Type": "application/json",
         Authorization: `Bearer ${config.apiKey}`,
       };
+    case "groq":
     case "gemini":
       return { "Content-Type": "application/json" };
     case "claude":
@@ -276,6 +295,8 @@ function getRequestBody(
 ): Record<string, unknown> {
   switch (config.provider) {
     case "openai":
+    case "groq":
+    case "grok":
       return {
         model: config.model,
         messages: [
@@ -283,7 +304,7 @@ function getRequestBody(
           { role: "user", content: userPrompt },
         ],
         temperature: config.temperature || 0.7,
-        max_tokens: config.maxTokens || 4096,
+        max_tokens: config.provider === "groq" ? Math.min(config.maxTokens || 4096, 2048) : config.maxTokens || 4096,
         stream,
       };
     case "gemini":
@@ -321,6 +342,8 @@ function extractResponse(config: AiProviderConfig, data: unknown): string {
   const d = data as Record<string, unknown>;
   switch (config.provider) {
     case "openai":
+    case "groq":
+    case "grok":
       return (d.choices as Array<{ message: { content: string } }>)?.[0]?.message?.content || "";
     case "gemini":
       return (d.candidates as Array<{ content: { parts: Array<{ text: string }> } }>)?.[0]?.content?.parts?.[0]?.text || "";
@@ -337,6 +360,8 @@ function extractStreamChunk(config: AiProviderConfig, data: unknown): string {
   const d = data as Record<string, unknown>;
   switch (config.provider) {
     case "openai":
+    case "groq":
+    case "grok":
       return (d.choices as Array<{ delta: { content: string } }>)?.[0]?.delta?.content || "";
     case "gemini":
       return (d.candidates as Array<{ content: { parts: Array<{ text: string }> } }>)?.[0]?.content?.parts?.[0]?.text || "";

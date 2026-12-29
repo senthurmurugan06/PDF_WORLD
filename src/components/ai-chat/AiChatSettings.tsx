@@ -28,9 +28,11 @@ interface AiChatSettingsProps {
 }
 
 const PROVIDERS: { value: AiProvider; label: string }[] = [
+  { value: "groq", label: "Groq (PDF World AI)" },
   { value: "openai", label: "OpenAI" },
   { value: "gemini", label: "Google Gemini" },
   { value: "claude", label: "Anthropic Claude" },
+  { value: "grok", label: "Grok (xAI)" },
   { value: "ollama", label: "Ollama (Local)" },
 ];
 
@@ -49,6 +51,14 @@ const MODELS: Record<AiProvider, { value: string; label: string }[]> = {
   claude: [
     { value: "claude-3-5-sonnet-20241022", label: "Claude 3.5 Sonnet" },
     { value: "claude-3-haiku-20240307", label: "Claude 3 Haiku" },
+  ],
+  grok: [
+    { value: "grok-4.3", label: "Grok 4.3 (1M context, lower cost)" },
+    { value: "grok-4.7", label: "Grok 4.7 (flagship)" },
+  ],
+  groq: [
+    { value: "openai/gpt-oss-120b", label: "GPT-OSS 120B (best quality)" },
+    { value: "openai/gpt-oss-20b", label: "GPT-OSS 20B (fast)" },
   ],
   ollama: [
     { value: "llama3.2", label: "Llama 3.2" },
@@ -76,7 +86,11 @@ export function AiChatSettings({ open, onOpenChange }: AiChatSettingsProps) {
               value={settings.provider.provider}
               onValueChange={(v) =>
                 updateSettings({
-                  provider: { ...settings.provider, provider: v as AiProvider },
+                  provider: {
+                    ...settings.provider,
+                    provider: v as AiProvider,
+                    model: MODELS[v as AiProvider]?.[0]?.value || settings.provider.model,
+                  },
                 })
               }
             >
@@ -94,7 +108,13 @@ export function AiChatSettings({ open, onOpenChange }: AiChatSettingsProps) {
           </div>
 
           {/* API Key */}
-          {settings.provider.provider !== "ollama" && (
+          {settings.provider.provider === "groq" && (
+            <p className="text-xs text-muted-foreground">
+              Powered by PDF World — no API key needed.
+            </p>
+          )}
+
+          {settings.provider.provider !== "ollama" && settings.provider.provider !== "groq" && (
             <div className="space-y-2">
               <Label>API Key</Label>
               <Input
@@ -105,7 +125,11 @@ export function AiChatSettings({ open, onOpenChange }: AiChatSettingsProps) {
                     provider: { ...settings.provider, apiKey: e.target.value },
                   })
                 }
-                placeholder={`Enter ${settings.provider.provider} API key`}
+                placeholder={
+                  settings.provider.provider === "grok"
+                    ? "Enter your xAI API key (from console.x.ai)"
+                    : `Enter ${settings.provider.provider} API key`
+                }
               />
             </div>
           )}

@@ -232,7 +232,7 @@ export function SignPdfWorkspace({ files: initialFiles }: SignPdfWorkspaceProps)
 
       <div className="flex flex-1 min-h-0">
         {showLeftSidebar && (
-          <div className="w-48 border-r border-border flex-shrink-0 overflow-y-auto">
+          <div className="w-48 border-r border-border flex-shrink-0 overflow-y-auto max-lg:hidden">
             <SignPdfThumbnailSidebar />
           </div>
         )}
@@ -261,7 +261,7 @@ export function SignPdfWorkspace({ files: initialFiles }: SignPdfWorkspaceProps)
         </div>
 
         {showRightSidebar && (
-          <div className="w-64 border-l border-border flex-shrink-0 flex flex-col">
+          <div className="w-64 border-l border-border flex-shrink-0 hidden lg:flex flex-col">
             <Tabs
               value={rightTab}
               onValueChange={(v) => setRightTab(v as typeof rightTab)}

@@ -18,7 +18,7 @@ export function AiChatCitationPanel({ citation, onClose }: AiChatCitationPanelPr
   if (!citation) return null;
 
   return (
-    <div className="w-72 border-l bg-background flex flex-col">
+    <div className="w-72 border-l bg-background hidden lg:flex flex-col">
       <div className="flex items-center justify-between p-3 border-b">
         <div className="flex items-center gap-2 text-sm font-medium">
           <FileText className="w-4 h-4" />

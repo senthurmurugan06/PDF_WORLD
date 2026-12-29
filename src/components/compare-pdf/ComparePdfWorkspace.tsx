@@ -238,7 +238,7 @@ export function ComparePdfWorkspace({ onCancel }: ComparePdfWorkspaceProps) {
       <ComparePdfToolbar onOpenSettings={() => setShowSettings(true)} />
 
       <div className="flex flex-1 min-h-0">
-        <div className="w-56 border-r border-border flex-shrink-0 overflow-y-auto p-3">
+        <div className="w-56 border-r border-border flex-shrink-0 overflow-y-auto p-3 max-lg:hidden">
           <div className="space-y-3">
             {originalFile && (
               <div className="space-y-1">
@@ -343,7 +343,7 @@ export function ComparePdfWorkspace({ onCancel }: ComparePdfWorkspaceProps) {
         </div>
 
         {comparisonResult && (
-          <div className="w-72 border-l border-border flex-shrink-0 flex flex-col">
+          <div className="w-72 border-l border-border flex-shrink-0 hidden lg:flex flex-col">
             <Tabs
               value={rightTab}
               onValueChange={(v) => setRightTab(v as typeof rightTab)}

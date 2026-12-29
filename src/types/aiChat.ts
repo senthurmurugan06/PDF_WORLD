@@ -116,11 +116,12 @@ export interface AiChatSettings {
   language: string;
 }
 
+// Default = inbuilt Groq (PDF World AI): no visitor API key, zero settings.
 export const DEFAULT_CHAT_SETTINGS: AiChatSettings = {
   provider: {
-    provider: "gemini",
+    provider: "groq",
     apiKey: "",
-    model: "gemini-2.0-flash",
+    model: "openai/gpt-oss-120b",
     temperature: 0.7,
     maxTokens: 4096,
     streaming: true,

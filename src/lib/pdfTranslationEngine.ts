@@ -449,8 +449,10 @@ class ClientPdfTranslationEngine implements PdfTranslationEngine {
 
   private createChunks(
     blocks: readonly ExtractedBlock[],
-    chunkSize = 3000,
-    overlap = 300
+    // 2000 chars (~500 input tokens) fits Groq free 8K TPM far
+    // better than 3000; trade-off is more chunks (requests) per doc.
+    chunkSize = 2000,
+    overlap = 150
   ): readonly TranslationChunk[] {
     const chunks: TranslationChunk[] = []
     let currentText = ""

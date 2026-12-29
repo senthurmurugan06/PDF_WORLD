@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from .api import convert_router, health_router, jobs_router, metrics_router
+from .api.ai_proxy import router as ai_proxy_router
 from .api.compat import router as compat_router
 from .config.settings import settings
 from .services import (
@@ -149,6 +150,10 @@ def create_app() -> FastAPI:
     # GET /api/health and POST /api/convert, matching the web
     # frontend's conversion pipeline contract.
     app.include_router(compat_router, tags=["Frontend Compat"])
+
+    # Website-owner AI proxy (Groq): POST /api/ai/chat, GET /api/ai/health.
+    # Key from GROQ_API_KEY env only; visitors need no key.
+    app.include_router(ai_proxy_router, tags=["AI Proxy"] )
 
     # Versioned job API
     prefix = settings.api.api_prefix

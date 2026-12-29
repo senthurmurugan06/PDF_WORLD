@@ -9,6 +9,7 @@ import {
   OpenAIProvider, 
   AnthropicProvider, 
   OllamaProvider,
+  GrokProvider,
   
 } from './models/LLMProviders';
 import { TokenManagementService, tokenManagementService } from './models/TokenManagementService';
@@ -409,6 +410,7 @@ export {
   OpenAIProvider,
   AnthropicProvider,
   OllamaProvider,
+  GrokProvider,
   TokenManagementService,
   tokenManagementService,
   ChunkingEngine,

@@ -67,7 +67,7 @@ export function TranslatePdfSidebar() {
   }
 
   return (
-    <div className="w-56 border-r border-border flex flex-col bg-card">
+    <div className="w-56 border-r border-border hidden lg:flex flex-col bg-card">
       <div className="flex items-center justify-between px-3 py-2 border-b border-border">
         <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">
           Documents

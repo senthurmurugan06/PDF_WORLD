@@ -12,6 +12,12 @@ import type {
 } from "@/types/translatePdf"
 import type { AiProvider } from "@/types/aiSummarizer"
 import { TRANSLATION_LANGUAGE_LABELS } from "@/types/translatePdf"
+import { throwIfAiErrorPayload, requireAiContent,
+  getGroqProxyUrl,
+  formatAiNetworkError,
+  aiProviderHttpError,
+  withRateLimitRetry,
+  isAbortError,} from "./aiProviderHttp"
 
 export interface TranslationEngine {
   translateChunks(
@@ -42,7 +48,11 @@ class ClientTranslationEngine implements TranslationEngine {
     signal?: AbortSignal
   ): Promise<readonly TranslationChunk[]> {
     this.cancelled = false
+    if (!chunks || chunks.length === 0) {
+      throw new Error("No document text found. Please upload and load a PDF with extractable text first.")
+    }
     const results: TranslationChunk[] = []
+    let firstError: Error | null = null
 
     const sourceName = sourceLanguage === "auto" ? "auto-detected" : TRANSLATION_LANGUAGE_LABELS[sourceLanguage]
     const targetName = TRANSLATION_LANGUAGE_LABELS[targetLanguage]
@@ -67,7 +77,14 @@ class ClientTranslationEngine implements TranslationEngine {
       )
 
       try {
-        const translatedText = await this.callAiProvider(prompt, config, signal)
+        const translatedText = await withRateLimitRetry(
+          () => this.callAiProvider(prompt, config, signal),
+          {
+            signal,
+            onRetry: (waitSeconds) =>
+              onProgress?.((i / chunks.length) * 100, `AI busy, retrying in ${waitSeconds}s…`),
+          }
+        )
 
         if (this.cancelled || signal?.aborted) {
           throw new Error("Translation cancelled")
@@ -82,6 +99,7 @@ class ClientTranslationEngine implements TranslationEngine {
         if (this.cancelled || signal?.aborted) {
           throw new Error("Translation cancelled")
         }
+        if (!firstError) firstError = err instanceof Error ? err : new Error("Translation failed")
         results.push({
           ...chunk,
           translatedText: chunk.originalText,
@@ -90,6 +108,7 @@ class ClientTranslationEngine implements TranslationEngine {
       }
     }
 
+    if (firstError && results.every((r) => r.status === "error")) throw firstError
     return results
   }
 
@@ -178,7 +197,7 @@ Translate to ${targetLanguage}:`
     config: AiProviderConfig,
     signal?: AbortSignal
   ): Promise<string> {
-    const response = await fetch(this.getApiUrl(config), {
+    const response = await this.fetchOrReadable(config, {
       method: "POST",
       headers: this.getHeaders(config),
       body: JSON.stringify(this.getRequestBody(prompt, config)),
@@ -187,11 +206,21 @@ Translate to ${targetLanguage}:`
 
     if (!response.ok) {
       const errorText = await response.text()
-      throw new Error(`AI provider error (${response.status}): ${errorText}`)
+      throw aiProviderHttpError(config.provider, response, errorText)
     }
 
     const data = await response.json()
-    return this.extractResponse(data, config.provider)
+    throwIfAiErrorPayload(config.provider, data)
+    return requireAiContent(config.provider, this.extractResponse(data, config.provider))
+  }
+
+  private async fetchOrReadable(config: AiProviderConfig, init: RequestInit): Promise<Response> {
+    try {
+      return await fetch(this.getApiUrl(config), init)
+    } catch (e) {
+      if (isAbortError(e)) throw e
+      throw new Error(formatAiNetworkError(config.provider, e))
+    }
   }
 
   private getApiUrl(config: AiProviderConfig): string {
@@ -202,6 +231,10 @@ Translate to ${targetLanguage}:`
         return `${config.baseUrl || "https://generativelanguage.googleapis.com"}/v1beta/models/${config.model}:generateContent?key=${config.apiKey}`
       case "claude":
         return `${config.baseUrl || "https://api.anthropic.com"}/v1/messages`
+      case "grok":
+        return `${config.baseUrl || "https://api.x.ai"}/v1/chat/completions`
+      case "groq":
+        return getGroqProxyUrl(config.baseUrl)
       case "ollama":
         return `${config.baseUrl || "http://localhost:11434"}/api/chat`
       default:
@@ -213,6 +246,7 @@ Translate to ${targetLanguage}:`
     const headers: Record<string, string> = { "Content-Type": "application/json" }
     switch (config.provider) {
       case "openai":
+      case "grok":
         headers["Authorization"] = `Bearer ${config.apiKey}`
         break
       case "claude":
@@ -232,11 +266,13 @@ Translate to ${targetLanguage}:`
   ): Record<string, unknown> {
     switch (config.provider) {
       case "openai":
+      case "groq":
+      case "grok":
         return {
           model: config.model,
           messages: [{ role: "user", content: prompt }],
           temperature: config.temperature,
-          max_tokens: config.maxTokens,
+          max_tokens: config.provider === "groq" ? Math.min(config.maxTokens, 2048) : config.maxTokens,
         }
       case "gemini":
         return {
@@ -276,7 +312,9 @@ Translate to ${targetLanguage}:`
     const obj = data as Record<string, unknown>
 
     switch (provider) {
-      case "openai": {
+      case "openai":
+      case "groq":
+      case "grok": {
         const d = obj as { choices?: { message?: { content?: string } }[] }
         return d.choices?.[0]?.message?.content || ""
       }

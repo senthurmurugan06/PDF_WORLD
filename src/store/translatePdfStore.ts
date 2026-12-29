@@ -20,6 +20,7 @@ import {
   type PdfTranslationEngine,
 } from "@/lib/pdfTranslationEngine"
 import { generateId } from "@/utils/comparisonUtils"
+import { formatAiUnknownError, isKeylessProvider } from "@/lib/aiProviderHttp"
 
 let engine: PdfTranslationEngine | null = null
 function getEngine(): PdfTranslationEngine {
@@ -185,7 +186,7 @@ export const useTranslatePdfStore = create<TranslatePdfStore>((set, get) => ({
         return
       }
 
-      if (!providerConfig.apiKey && providerConfig.provider !== "ollama") {
+      if (!providerConfig.apiKey && !isKeylessProvider(providerConfig.provider)) {
         set({ error: "Please configure your AI provider API key in Settings" })
         return
       }
@@ -263,7 +264,7 @@ export const useTranslatePdfStore = create<TranslatePdfStore>((set, get) => ({
 
         get().actions.loadHistory()
       } catch (err) {
-        const message = err instanceof Error ? err.message : "Translation failed"
+        const message = formatAiUnknownError(err, "Translation failed. Please try again.")
         set({
           isProcessing: false,
           error: message,

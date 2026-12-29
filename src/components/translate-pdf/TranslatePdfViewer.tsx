@@ -92,7 +92,7 @@ export function TranslatePdfViewer() {
   }
 
   return (
-    <div className="flex-1 flex flex-col border-r border-border bg-muted/30">
+    <div className="flex-1 flex flex-col min-h-0 min-w-0 lg:border-r border-border bg-muted/30">
       <div className="flex items-center justify-between border-b border-border px-3 py-1.5">
         <div className="flex items-center gap-1">
           <Button

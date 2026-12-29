@@ -34,6 +34,8 @@ export class TokenManagementService {
       ['google', { input: 0.00000025, output: 0.0000005 }],
       ['azure', { input: 0.00003, output: 0.00006 }],
       ['ollama', { input: 0, output: 0 }],
+      // grok-4.3 list price $1.25/$2.50 per 1M tokens
+      ['grok', { input: 0.00000125, output: 0.0000025 }],
       ['local', { input: 0, output: 0 }]
     ]);
   }

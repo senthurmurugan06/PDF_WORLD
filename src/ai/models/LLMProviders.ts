@@ -91,14 +91,16 @@ export class OpenAIProvider extends BaseLLMProvider {
     }
 
     const data = await response.json();
-    const choice = data.choices[0];
+    if (data?.error) throw new Error(`OpenAI API error: ${data.error.message || 'request failed'}. Check the provider, model and API key in Settings.`);
+    const choice = data?.choices?.[0];
+    if (!choice?.message?.content?.trim()) throw new Error('OpenAI returned an empty response. Try again, or pick a different model in Settings.');
 
     return {
       content: choice.message.content,
       tokensUsed: {
-        promptTokens: data.usage.prompt_tokens,
-        completionTokens: data.usage.completion_tokens,
-        totalTokens: data.usage.total_tokens,
+        promptTokens: data.usage?.prompt_tokens ?? 0,
+        completionTokens: data.usage?.completion_tokens ?? 0,
+        totalTokens: data.usage?.total_tokens ?? 0,
         cost: 0,
         model: this.config.model,
         provider: 'openai'
@@ -155,7 +157,7 @@ export class OpenAIProvider extends BaseLLMProvider {
           }
           try {
             const parsed = JSON.parse(data);
-            const content = parsed.choices[0]?.delta?.content || '';
+            const content = parsed.choices?.[0]?.delta?.content || '';
             yield { content, done: false };
           } catch (e) {
             // Skip invalid JSON
@@ -184,6 +186,121 @@ export class OpenAIProvider extends BaseLLMProvider {
 
     const data = await response.json();
     return data.data.map((item: { embedding: number[] }) => item.embedding);
+  }
+}
+
+
+// ============================================================
+// Grok (xAI) Provider - OpenAI-compatible chat completions
+// Base URL https://api.x.ai/v1 ; models grok-4.3 (default), grok-4.7
+// ============================================================
+
+export class GrokProvider extends BaseLLMProvider {
+  private baseUrl: string;
+
+  constructor(config: AIModelConfig, apiKey: string) {
+    super(config, apiKey);
+    this.baseUrl = config.baseUrl || 'https://api.x.ai/v1';
+  }
+
+  private async request(body: Record<string, unknown>): Promise<Response> {
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.apiKey}`
+        },
+        body: JSON.stringify(body)
+      });
+    } catch {
+      throw new Error('Could not reach Grok (xAI). Check your internet connection and try again.');
+    }
+    if (!response.ok) {
+      const errBody = await response.text().catch(() => '');
+      // xAI returns 400 (not 401) for an incorrect API key.
+      if (response.status === 401 || (response.status === 400 && /incorrect api key|invalid api key/i.test(errBody))) throw new Error('Grok (xAI) rejected the API key. Check the xAI API key in Settings — create or copy it from console.x.ai.');
+      if (response.status === 403) throw new Error('Grok (xAI) denied access (403). Your API key may not have permission for this model, or the account needs credits/billing enabled.');
+      if (response.status === 429) throw new Error('Grok (xAI) rate limit or credits exhausted (429). Wait a moment and retry, or check your account credits/billing.');
+      throw new Error(`Grok (xAI) API error: ${response.status}`);
+    }
+    return response;
+  }
+
+  async generate(prompt: string, options?: {
+    temperature?: number;
+    maxTokens?: number;
+    stop?: string[];
+  }): Promise<LLMResponse> {
+    const response = await this.request({
+      model: this.config.model,
+      messages: [{ role: 'user', content: prompt }],
+      temperature: options?.temperature ?? this.config.temperature,
+      max_tokens: options?.maxTokens ?? this.config.maxTokens,
+      stop: options?.stop
+    });
+    const data = await response.json();
+    if (data?.error) throw new Error(`Grok (xAI) API error: ${data.error.message || 'request failed'}. Check the provider, model and API key in Settings.`);
+    const choice = data?.choices?.[0];
+    if (!choice?.message?.content?.trim()) throw new Error('Grok (xAI) returned an empty response. Try again, or pick a different model in Settings.');
+    return {
+      content: choice.message.content,
+      tokensUsed: {
+        promptTokens: data.usage?.prompt_tokens ?? 0,
+        completionTokens: data.usage?.completion_tokens ?? 0,
+        totalTokens: data.usage?.total_tokens ?? 0,
+        cost: 0,
+        model: this.config.model,
+        provider: 'grok'
+      },
+      finishReason: choice.finish_reason
+    };
+  }
+
+  async *generateStream(prompt: string, options?: {
+    temperature?: number;
+    maxTokens?: number;
+    stop?: string[];
+  }): AsyncGenerator<LLMStreamChunk> {
+    const response = await this.request({
+      model: this.config.model,
+      messages: [{ role: 'user', content: prompt }],
+      temperature: options?.temperature ?? this.config.temperature,
+      max_tokens: options?.maxTokens ?? this.config.maxTokens,
+      stop: options?.stop,
+      stream: true
+    });
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error('No response body');
+    const decoder = new TextDecoder();
+    let buffer = '';
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const line of lines) {
+        if (line.startsWith('data: ')) {
+          const data = line.slice(6);
+          if (data === '[DONE]') {
+            yield { content: '', done: true };
+            return;
+          }
+          try {
+            const parsed = JSON.parse(data);
+            yield { content: parsed.choices?.[0]?.delta?.content || '', done: false };
+          } catch (e) {
+            // Skip invalid JSON
+          }
+        }
+      }
+    }
+  }
+
+  async embed(_texts: string[]): Promise<number[][]> {
+    throw new Error('Grok (xAI) does not provide an embeddings endpoint in this integration');
   }
 }
 
@@ -437,7 +554,8 @@ export class LLMProviderFactory {
   private static providers = new Map<AIProvider, { new(config: AIModelConfig, apiKey: string): BaseLLMProvider }>([
     ['openai', OpenAIProvider as unknown as { new(config: AIModelConfig, apiKey: string): BaseLLMProvider }],
     ['anthropic', AnthropicProvider as unknown as { new(config: AIModelConfig, apiKey: string): BaseLLMProvider }],
-    ['ollama', OllamaProvider as unknown as { new(config: AIModelConfig, apiKey: string): BaseLLMProvider }]
+    ['ollama', OllamaProvider as unknown as { new(config: AIModelConfig, apiKey: string): BaseLLMProvider }],
+    ['grok', GrokProvider as unknown as { new(config: AIModelConfig, apiKey: string): BaseLLMProvider }]
   ]);
 
   static create(config: AIModelConfig, apiKey?: string): BaseLLMProvider {

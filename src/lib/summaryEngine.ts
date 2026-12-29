@@ -12,6 +12,12 @@ import type {
   SmartExtraction,
   DocumentChunk,
 } from "@/types/aiSummarizer"
+import { throwIfAiErrorPayload, requireAiContent,
+  getGroqProxyUrl,
+  formatAiNetworkError,
+  aiProviderHttpError,
+  withRateLimitRetry,
+  isAbortError,} from "./aiProviderHttp"
 
 export interface SummaryEngine {
   generateSummary(
@@ -41,8 +47,44 @@ export interface SummaryEngine {
   dispose(): void
 }
 
+// Groq free plan: 8,000 tokens/minute per model, shared across all
+// AI tools. Pace chunk calls to a conservative 6,000 est. tokens/min
+// so a multi-chunk summary completes instead of dying mid-job on 429.
+const GROQ_TPM_BUDGET = 6000
+const GROQ_OUTPUT_RESERVE = 700
+
 class ClientSummaryEngine implements SummaryEngine {
   private cancelled = false
+  private groqWindow: { at: number; tokens: number }[] = []
+
+  private async paceGroq(
+    prompt: string,
+    config: AiProviderConfig,
+    signal?: AbortSignal,
+    onProgress?: (progress: number, message: string) => void,
+    progress = 50
+  ): Promise<void> {
+    if (config.provider !== "groq") return
+    const estimate = Math.ceil(prompt.length / 4) + GROQ_OUTPUT_RESERVE
+    for (;;) {
+      const now = Date.now()
+      this.groqWindow = this.groqWindow.filter((e) => now - e.at < 60_000)
+      const used = this.groqWindow.reduce((sum, e) => sum + e.tokens, 0)
+      if (used + estimate <= GROQ_TPM_BUDGET || this.groqWindow.length === 0) {
+        this.groqWindow.push({ at: now, tokens: estimate })
+        return
+      }
+      const waitMs = 60_000 - (now - this.groqWindow[0].at) + 250
+      onProgress?.(progress, `Pacing for AI limit, next part in ${Math.ceil(waitMs / 1000)}s…`)
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, waitMs)
+        signal?.addEventListener("abort", () => {
+          clearTimeout(timer)
+          reject(new Error("Summary generation cancelled"))
+        }, { once: true })
+      })
+    }
+  }
 
   async generateSummary(
     chunks: readonly DocumentChunk[],
@@ -56,13 +98,18 @@ class ClientSummaryEngine implements SummaryEngine {
     signal?: AbortSignal
   ): Promise<string> {
     this.cancelled = false
+    this.groqWindow = []
+
+    if (!chunks || chunks.length === 0 || !chunks.some((c) => c?.text?.trim())) {
+      throw new Error("No document text found. Please upload and load a PDF with extractable text first.")
+    }
 
     if (chunks.length <= 1) {
       onProgress?.(50, "Generating summary...")
       if (config.streaming) {
         return this.generateWithStreaming(prompt, config, () => {}, signal)
       }
-      return this.callAiProvider(prompt, config, signal)
+      return this.callWithRateLimitRetry(prompt, config, signal, onProgress, 50)
     }
 
     onProgress?.(10, `Processing ${chunks.length} chunks...`)
@@ -79,7 +126,7 @@ class ClientSummaryEngine implements SummaryEngine {
         `Summarizing chunk ${i + 1} of ${chunks.length}...`
       )
 
-      const summary = await this.callAiProvider(chunkPrompt, config, signal)
+      const summary = await this.callWithRateLimitRetry(chunkPrompt, config, signal, onProgress, 10 + (i / chunks.length) * 70, 1024)
       chunkSummaries.push(summary)
     }
 
@@ -89,7 +136,7 @@ class ClientSummaryEngine implements SummaryEngine {
 
     onProgress?.(85, "Merging chunk summaries...")
     const mergePrompt = this.buildMergePrompt(chunkSummaries, summaryType, language)
-    const finalSummary = await this.callAiProvider(mergePrompt, config, signal)
+    const finalSummary = await this.callWithRateLimitRetry(mergePrompt, config, signal, onProgress, 85)
 
     onProgress?.(100, "Summary complete")
     return finalSummary
@@ -101,23 +148,28 @@ class ClientSummaryEngine implements SummaryEngine {
     prompt: string,
     signal?: AbortSignal
   ): Promise<SmartExtraction> {
-    const response = await this.callAiProvider(prompt, config, signal)
+    await this.paceGroq(prompt, config, signal)
+    const response = await withRateLimitRetry(
+      () => this.callAiProvider(prompt, { ...config, maxTokens: Math.min(config.maxTokens, 1024) }, signal),
+      { signal }
+    )
 
     try {
       const jsonMatch = response.match(/\{[\s\S]*\}/)
       if (jsonMatch) {
-        const parsed = JSON.parse(jsonMatch[0]) as Record<string, string[]>
+        const parsed = JSON.parse(jsonMatch[0]) as Record<string, unknown>
+        const arr = (v: unknown): string[] => Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
         return {
-          topics: parsed.topics || [],
-          keywords: parsed.keywords || [],
-          keyTakeaways: parsed.keyTakeaways || [],
-          actionItems: parsed.actionItems || [],
-          definitions: parsed.definitions || [],
-          people: parsed.people || [],
-          organizations: parsed.organizations || [],
-          dates: parsed.dates || [],
-          locations: parsed.locations || [],
-          statistics: parsed.statistics || [],
+          topics: arr(parsed.topics),
+          keywords: arr(parsed.keywords),
+          keyTakeaways: arr(parsed.keyTakeaways),
+          actionItems: arr(parsed.actionItems),
+          definitions: arr(parsed.definitions),
+          people: arr(parsed.people),
+          organizations: arr(parsed.organizations),
+          dates: arr(parsed.dates),
+          locations: arr(parsed.locations),
+          statistics: arr(parsed.statistics),
         }
       }
     } catch {
@@ -147,7 +199,7 @@ class ClientSummaryEngine implements SummaryEngine {
     this.cancelled = false
     let fullText = ""
 
-    const response = await this.fetchAiProviderStream(prompt, config, signal)
+    const response = await withRateLimitRetry(() => this.fetchAiProviderStream(prompt, config, signal), { signal })
 
     if (response.body) {
       const reader = response.body.getReader()
@@ -190,7 +242,7 @@ class ClientSummaryEngine implements SummaryEngine {
       }
     }
 
-    return fullText
+    return requireAiContent(config.provider, fullText)
   }
 
   cancel(): void {
@@ -201,12 +253,31 @@ class ClientSummaryEngine implements SummaryEngine {
     this.cancelled = false
   }
 
+  private async callWithRateLimitRetry(
+    prompt: string,
+    config: AiProviderConfig,
+    signal?: AbortSignal,
+    onProgress?: (progress: number, message: string) => void,
+    progress = 50,
+    maxTokensCap?: number
+  ): Promise<string> {
+    await this.paceGroq(prompt, config, signal, onProgress, progress)
+    const effective = maxTokensCap
+      ? { ...config, maxTokens: Math.min(config.maxTokens, maxTokensCap) }
+      : config
+    return withRateLimitRetry(() => this.callAiProvider(prompt, effective, signal), {
+      signal,
+      onRetry: (waitSeconds) =>
+        onProgress?.(progress, `AI busy, retrying in ${waitSeconds}s…`),
+    })
+  }
+
   private async callAiProvider(
     prompt: string,
     config: AiProviderConfig,
     signal?: AbortSignal
   ): Promise<string> {
-    const response = await fetch(this.getApiUrl(config), {
+    const response = await this.fetchOrReadable(config, {
       method: "POST",
       headers: this.getHeaders(config),
       body: JSON.stringify(this.getRequestBody(prompt, config)),
@@ -215,11 +286,12 @@ class ClientSummaryEngine implements SummaryEngine {
 
     if (!response.ok) {
       const errorText = await response.text()
-      throw new Error(`AI provider error (${response.status}): ${errorText}`)
+      throw aiProviderHttpError(config.provider, response, errorText)
     }
 
     const data = await response.json()
-    return this.extractResponse(data, config.provider)
+    throwIfAiErrorPayload(config.provider, data)
+    return requireAiContent(config.provider, this.extractResponse(data, config.provider))
   }
 
   private async fetchAiProviderStream(
@@ -227,7 +299,7 @@ class ClientSummaryEngine implements SummaryEngine {
     config: AiProviderConfig,
     signal?: AbortSignal
   ): Promise<Response> {
-    const response = await fetch(this.getApiUrl(config), {
+    const response = await this.fetchOrReadable(config, {
       method: "POST",
       headers: this.getHeaders(config),
       body: JSON.stringify({
@@ -239,10 +311,19 @@ class ClientSummaryEngine implements SummaryEngine {
 
     if (!response.ok) {
       const errorText = await response.text()
-      throw new Error(`AI provider error (${response.status}): ${errorText}`)
+      throw aiProviderHttpError(config.provider, response, errorText)
     }
 
     return response
+  }
+
+  private async fetchOrReadable(config: AiProviderConfig, init: RequestInit): Promise<Response> {
+    try {
+      return await fetch(this.getApiUrl(config), init)
+    } catch (e) {
+      if (isAbortError(e)) throw e
+      throw new Error(formatAiNetworkError(config.provider, e))
+    }
   }
 
   private getApiUrl(config: AiProviderConfig): string {
@@ -253,6 +334,10 @@ class ClientSummaryEngine implements SummaryEngine {
         return `${config.baseUrl || "https://generativelanguage.googleapis.com"}/v1beta/models/${config.model}:generateContent?key=${config.apiKey}`
       case "claude":
         return `${config.baseUrl || "https://api.anthropic.com"}/v1/messages`
+      case "grok":
+        return `${config.baseUrl || "https://api.x.ai"}/v1/chat/completions`
+      case "groq":
+        return getGroqProxyUrl(config.baseUrl)
       case "ollama":
         return `${config.baseUrl || "http://localhost:11434"}/api/chat`
       default:
@@ -267,6 +352,7 @@ class ClientSummaryEngine implements SummaryEngine {
 
     switch (config.provider) {
       case "openai":
+      case "grok":
         headers["Authorization"] = `Bearer ${config.apiKey}`
         break
       case "claude":
@@ -290,11 +376,15 @@ class ClientSummaryEngine implements SummaryEngine {
   ): Record<string, unknown> {
     switch (config.provider) {
       case "openai":
+      case "groq":
+      case "grok":
         return {
           model: config.model,
           messages: [{ role: "user", content: prompt }],
           temperature: config.temperature,
-          max_tokens: config.maxTokens,
+          // Groq free plan is 8K tokens/minute: a 4096 output cap can
+          // consume half the minute before input is counted.
+          max_tokens: config.provider === "groq" ? Math.min(config.maxTokens, 2048) : config.maxTokens,
         }
       case "gemini":
         return {
@@ -329,7 +419,9 @@ class ClientSummaryEngine implements SummaryEngine {
     const obj = data as Record<string, unknown>
 
     switch (provider) {
-      case "openai": {
+      case "openai":
+      case "groq":
+      case "grok": {
         const choices = obj.choices as { message?: { content?: string } }[]
         return choices?.[0]?.message?.content || ""
       }
@@ -352,7 +444,9 @@ class ClientSummaryEngine implements SummaryEngine {
 
   private extractStreamChunk(data: unknown, provider: string): string | null {
     switch (provider) {
-      case "openai": {
+      case "openai":
+      case "groq":
+      case "grok": {
         const choices = data as { choices?: { delta?: { content?: string } }[] }
         return choices.choices?.[0]?.delta?.content || null
       }

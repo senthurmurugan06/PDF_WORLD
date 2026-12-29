@@ -272,10 +272,11 @@ export const DEFAULT_TRANSLATE_EXPORT_SETTINGS: TranslateExportSettings = {
   customFileName: "",
 }
 
+// Default = inbuilt Groq (PDF World AI): no visitor API key, zero settings.
 export const DEFAULT_TRANSLATE_PROVIDER_CONFIG: AiProviderConfig = {
-  provider: "openai",
+  provider: "groq",
   apiKey: "",
-  model: "gpt-4o",
+  model: "openai/gpt-oss-120b",
   temperature: 0.2,
   maxTokens: 4096,
   streaming: true,
