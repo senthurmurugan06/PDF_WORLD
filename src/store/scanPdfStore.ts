@@ -199,6 +199,7 @@ export const useScanPdfStore = create<ScanPdfState & { actions: ScanPdfActions }
 
       addPage: (capturedImage, source) => {
         const state = get()
+        if (state.pages.some((pg) => pg.id === capturedImage.id)) return
         const existingCount = state.pages.length
 
         const page: ScanPageInfo = {

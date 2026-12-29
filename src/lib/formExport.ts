@@ -2,8 +2,17 @@
 // PDF Forms - Export Engine
 // ============================================================
 
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib"
-import type { PDFPage, PDFFont } from "pdf-lib"
+import {
+  PDFDocument,
+  StandardFonts,
+  rgb,
+  PDFTextField,
+  PDFCheckBox,
+  PDFDropdown,
+  PDFOptionList,
+  PDFRadioGroup,
+} from "pdf-lib"
+import type { PDFPage, PDFFont, PDFForm } from "pdf-lib"
 import type {
   FormField,
   ExportOptions,
@@ -31,6 +40,9 @@ export async function exportFormPDF(
 
   onProgress?.(10, "Processing pages...")
 
+  const form = pdfDoc.getForm()
+  const existingNames = new Set(form.getFields().map((f) => f.getName()))
+
   for (let i = 0; i < pages.length; i++) {
     const page = pages[i]
     const pageFields = fields.filter((f) => f.page === i + 1)
@@ -39,21 +51,32 @@ export async function exportFormPDF(
     for (const field of pageFields) {
       if (field.hidden) continue
 
-      switch (options.mode) {
-        case "interactive":
-          await renderInteractiveField(page, field, height, font, boldFont)
-          break
-        case "flattened":
-          await renderFlattenedField(page, field, height, font, boldFont)
-          break
-        case "readonly":
-          await renderReadonlyField(page, field, height, font, boldFont)
-          break
+      if (options.mode === "flattened" && !existingNames.has(field.name)) {
+        // Editor-created field with no widget in the source PDF:
+        // burn its value into the page content.
+        await renderFlattenedField(page, field, height, font, boldFont)
+      } else {
+        // Set (or create) the real AcroForm field so the filled
+        // value persists in the widget when the file is reopened.
+        // Drawing the value as page text left the widget empty.
+        applyFieldValue(form, page, field, height, font, options.mode)
       }
     }
 
     const progress = Math.round(10 + (80 * (i + 1)) / pages.length)
     onProgress?.(progress, `Processing page ${i + 1}/${pages.length}...`)
+  }
+
+  // Generate appearance streams so readers show the values without
+  // needing NeedAppearances regeneration.
+  try {
+    form.updateFieldAppearances(font)
+  } catch {
+    // Some exotic field types cannot generate appearances; their
+    // values are still stored in the field dictionary.
+  }
+  if (options.mode === "flattened") {
+    form.flatten()
   }
 
   onProgress?.(90, "Finalizing...")
@@ -74,57 +97,101 @@ export async function exportFormPDF(
   return new Blob([safeBuffer], { type: "application/pdf" })
 }
 
-// --- Render Interactive Field (adds AcroForm widget) ---
-async function renderInteractiveField(
+// --- Apply a field's value to the AcroForm (creating the widget
+// if the editor added a field the source PDF does not have) ---
+function applyFieldValue(
+  form: PDFForm,
   page: PDFPage,
   field: FormField,
   pageHeight: number,
   font: PDFFont,
-  _boldFont: PDFFont
-): Promise<void> {
+  mode: ExportMode
+): void {
   const { x, y, width, height } = field.position
-  // Convert from top-left origin to bottom-left origin
   const pdfY = pageHeight - y - height
-
-  // Draw field background
-  if (field.appearance.backgroundColor !== "transparent") {
-    const bgColor = parseColor(field.appearance.backgroundColor)
-    page.drawRectangle({
-      x,
-      y: pdfY,
-      width,
-      height,
-      color: bgColor,
-      borderColor: parseColor(field.appearance.borderColor),
-      borderWidth: field.appearance.borderWidth,
-    })
+  const readOnly = mode === "readonly" || field.readOnly
+  const widgetOptions = {
+    x,
+    y: pdfY,
+    width,
+    height,
+    font,
+    textColor: parseColor(field.appearance.textColor),
+    backgroundColor:
+      field.appearance.backgroundColor === "transparent"
+        ? undefined
+        : parseColor(field.appearance.backgroundColor),
+    borderColor: parseColor(field.appearance.borderColor),
+    borderWidth: field.appearance.borderWidth,
   }
 
-  // Draw field value or placeholder
-  const displayText = field.value || field.placeholder || ""
-  if (displayText) {
-    const textColor = parseColor(field.appearance.textColor)
-    const fontSize = Math.min(field.appearance.fontSize, height - 8)
+  const existing = form.getFields().find((f) => f.getName() === field.name)
 
-    page.drawText(displayText, {
-      x: x + field.appearance.padding,
-      y: pdfY + (height - fontSize) / 2,
-      size: fontSize,
-      font,
-      color: textColor,
-    })
+  if (field.type === "checkbox") {
+    const box =
+      existing instanceof PDFCheckBox
+        ? existing
+        : existing
+          ? null
+          : form.createCheckBox(field.name)
+    if (box) {
+      if (!existing) box.addToPage(page, widgetOptions)
+      if (field.value === "true" || field.value === "Yes") box.check()
+      else box.uncheck()
+      if (readOnly) box.enableReadOnly()
+      else box.disableReadOnly()
+    }
+    return
   }
 
-  // Draw required indicator
-  if (field.required) {
-    page.drawText("*", {
-      x: x + width - 12,
-      y: pdfY + height - 14,
-      size: 12,
-      font: _boldFont,
-      color: rgb(0.8, 0, 0),
-    })
+  if (field.type === "dropdown" || field.type === "listBox") {
+    const optionsList = field.options.map((o) => o.value)
+    if (existing instanceof PDFDropdown || existing instanceof PDFOptionList) {
+      if (field.value && existing.getOptions().includes(field.value)) {
+        existing.select(field.value)
+      }
+      if (readOnly) existing.enableReadOnly()
+      else existing.disableReadOnly()
+    } else if (!existing) {
+      const dropdown = form.createDropdown(field.name)
+      if (optionsList.length > 0) dropdown.addOptions(optionsList)
+      dropdown.addToPage(page, widgetOptions)
+      if (field.value && optionsList.includes(field.value)) {
+        dropdown.select(field.value)
+      }
+      if (readOnly) dropdown.enableReadOnly()
+    }
+    return
   }
+
+  if (field.type === "radio" && existing instanceof PDFRadioGroup) {
+    if (field.value && existing.getOptions().includes(field.value)) {
+      existing.select(field.value)
+    }
+    if (readOnly) existing.enableReadOnly()
+    else existing.disableReadOnly()
+    return
+  }
+
+  // Text-like fields (text, multiline, date, email, number, ...)
+  const textField =
+    existing instanceof PDFTextField
+      ? existing
+      : existing
+        ? null
+        : form.createTextField(field.name)
+  if (!textField) return
+  if (!existing) {
+    textField.addToPage(page, widgetOptions)
+    textField.setFontSize(
+      Math.min(field.appearance.fontSize, Math.max(height - 8, 8)),
+    )
+    if (field.type === "multilineText") textField.enableMultiline()
+  }
+  textField.setText(field.value || undefined)
+  if (readOnly) textField.enableReadOnly()
+  else textField.disableReadOnly()
+  if (field.required) textField.enableRequired()
 }
 
 // --- Render Flattened Field (burns into PDF content) ---
@@ -243,18 +310,6 @@ async function renderFlattenedField(
       })
     }
   }
-}
-
-// --- Render Readonly Field (same as flattened but marks as read-only) ---
-async function renderReadonlyField(
-  page: PDFPage,
-  field: FormField,
-  pageHeight: number,
-  font: PDFFont,
-  boldFont: PDFFont
-): Promise<void> {
-  // Readonly is same as flattened but with a lock icon indication
-  await renderFlattenedField(page, field, pageHeight, font, boldFont)
 }
 
 // --- Color Parsing ---

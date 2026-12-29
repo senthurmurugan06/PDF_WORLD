@@ -11,6 +11,7 @@ import {
   XCircle,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useCancelGuard } from "@/hooks/useCancelGuard"
 import { Separator } from "@/components/ui/separator"
 import {
   Tooltip,
@@ -32,6 +33,7 @@ export default function ExcelToolbar() {
 
   const { openFilePicker } = useWorkbookUpload()
   const { startConversion, cancelConversion, isConverting, canConvert } = useSpreadsheetConversion()
+  const cancelGuarded = useCancelGuard(isConverting)
 
   return (
     <TooltipProvider>
@@ -83,7 +85,7 @@ export default function ExcelToolbar() {
           {isConverting ? (
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="destructive" size="sm" onClick={cancelConversion}>
+                <Button variant="destructive" size="sm" onClick={cancelConversion} disabled={cancelGuarded}>
                   <XCircle className="h-4 w-4 mr-1.5" />
                   Cancel
                 </Button>

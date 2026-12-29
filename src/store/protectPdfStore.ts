@@ -423,7 +423,7 @@ export const useProtectPdfStore = create<ProtectPdfStore>((set, get) => ({
     protectFile: async (fileId: string) => {
       const { files, settings } = get()
       const file = files.find((f) => f.id === fileId)
-      if (!file) return
+      if (!file || file.status === "encrypting" || file.status === "configuring") return
 
       const { password, permissions, encryption } = settings
 
@@ -607,6 +607,7 @@ export const useProtectPdfStore = create<ProtectPdfStore>((set, get) => ({
     },
 
     protectAll: async () => {
+      if (get().isProcessing) return
       const { files } = get()
       const protectable = files.filter(
         (f) => f.status === "analyzed" || f.status === "error"

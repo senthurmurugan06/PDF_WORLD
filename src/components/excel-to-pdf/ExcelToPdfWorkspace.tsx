@@ -9,6 +9,7 @@ import ExcelRightSidebar from "./ExcelRightSidebar"
 import ExcelPreviewArea from "./ExcelPreviewArea"
 import ExcelConversionProgress from "./ExcelConversionProgress"
 import { useExcelToPdfStore } from "@/store/excelToPdfStore"
+import { syncSelectionToStore } from "@/lib/toolFileSeeding"
 
 interface ExcelToPdfWorkspaceProps {
   files: readonly File[]
@@ -22,9 +23,10 @@ export default function ExcelToPdfWorkspace({ files, onCancel }: ExcelToPdfWorks
 
   // Process initial files from ToolTemplate
   useEffect(() => {
-    if (files.length > 0) {
-      files.forEach((file) => addWorkbook(file))
-    }
+    const state = useExcelToPdfStore.getState()
+    syncSelectionToStore(files, state.workbooks, state.actions.clearWorkbooks, (f) =>
+      f.forEach((file) => addWorkbook(file)),
+    )
   }, [files, addWorkbook])
 
   // Keyboard shortcuts

@@ -13,7 +13,7 @@ import * as path from 'path';
 
 const execFileAsync = promisify(execFile);
 
-const LIBREOFFICE_PATH = '/Applications/LibreOffice.app/Contents/MacOS/soffice';
+import { LIBREOFFICE_PATH, LIBREOFFICE_AVAILABLE } from './libreOfficePath';
 const TEST_DIR = path.join(__dirname, '../../test-files');
 const OUTPUT_DIR = path.join(__dirname, '../../test-files/output/integration');
 
@@ -90,13 +90,12 @@ function validatePdf(pdfBuffer: Buffer): {
 // ── Test Setup ────────────────────────────────────────────────────────────
 
 beforeAll(async () => {
-  // Verify LibreOffice is available
-  try {
-    const { stdout } = await execFileAsync(LIBREOFFICE_PATH, ['--version']);
-    console.log(`[TEST] LibreOffice: ${stdout.trim()}`);
-  } catch {
-    throw new Error('LibreOffice not found at ' + LIBREOFFICE_PATH);
+  if (!LIBREOFFICE_AVAILABLE) {
+    console.log('[TEST] LibreOffice not found on this platform — suite skipped');
+    return;
   }
+  const { stdout } = await execFileAsync(LIBREOFFICE_PATH, ['--version']);
+  console.log(`[TEST] LibreOffice: ${stdout.trim()}`);
 
   // Create output directory
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
@@ -104,7 +103,7 @@ beforeAll(async () => {
 
 // ── Integration Tests ─────────────────────────────────────────────────────
 
-describe('Office-to-PDF Integration Tests', () => {
+describe.skipIf(!LIBREOFFICE_AVAILABLE)('Office-to-PDF Integration Tests', () => {
   it('should have LibreOffice available', async () => {
     const { stdout } = await execFileAsync(LIBREOFFICE_PATH, ['--version']);
     expect(stdout).toContain('LibreOffice');

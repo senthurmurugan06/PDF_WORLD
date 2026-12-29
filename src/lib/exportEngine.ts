@@ -295,19 +295,155 @@ export class UnlockExportEngine {
   async copyToClipboard(): Promise<void> {}
   dispose(): void {}
 
-  async unlockPdf(file: File, _password: string, _options?: { preserveMetadata?: boolean; preserveBookmarks?: boolean; preserveSignatures?: boolean }): Promise<Blob> {
-    const { PDFDocument } = await import("pdf-lib")
-    const arrayBuffer = await file.arrayBuffer()
-    const pdfDoc = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true })
-    const pdfBytes = await pdfDoc.save()
-    return new Blob([new Uint8Array(pdfBytes)], { type: "application/pdf" })
+  /**
+   * Genuinely unlock: structural decryption (pdfDecrypt) preserves
+   * the original pages/vector content. The result is verified by
+   * reopening it with pdf.js and no password. PDFs whose objects
+   * live in encrypted object streams cannot be parsed by pdf-lib;
+   * for those, fall back to rebuilding each page from a pdf.js
+   * render plus an invisible text layer (still password-free and
+   * searchable, verified the same way). A wrong password throws
+   * "Incorrect password" and produces no output.
+   */
+  async unlockPdf(file: File, password: string, _options?: { preserveMetadata?: boolean; preserveBookmarks?: boolean; preserveSignatures?: boolean }): Promise<Blob> {
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const { decryptPdf, IncorrectPasswordError } = await import("./pdfDecrypt")
+
+    // Establish ground truth with pdf.js: page count + text, and
+    // reject a wrong password before producing anything.
+    const original = await this.inspectWithPdfJs(bytes, password)
+
+    try {
+      const decrypted = await decryptPdf(bytes, password)
+      const check = await this.inspectWithPdfJs(decrypted, "")
+      if (this.matches(original, check)) {
+        return new Blob([decrypted as BlobPart], { type: "application/pdf" })
+      }
+    } catch (err) {
+      if (err instanceof IncorrectPasswordError) throw err
+      // Structural path unavailable (e.g. encrypted object
+      // streams) — fall through to the rebuild path.
+    }
+
+    const rebuilt = await this.rebuildUnlocked(bytes, password)
+    const check = await this.inspectWithPdfJs(rebuilt, "")
+    if (!this.matches(original, check)) {
+      throw new Error("Unlock failed: the decrypted PDF could not be verified")
+    }
+    return new Blob([rebuilt as BlobPart], { type: "application/pdf" })
   }
 
-  async removePermissions(file: File, _password?: string): Promise<Blob> {
-    const { PDFDocument } = await import("pdf-lib")
-    const arrayBuffer = await file.arrayBuffer()
-    const pdfDoc = await PDFDocument.load(arrayBuffer, { ignoreEncryption: true })
-    const pdfBytes = await pdfDoc.save()
-    return new Blob([new Uint8Array(pdfBytes)], { type: "application/pdf" })
+  async removePermissions(file: File, password?: string): Promise<Blob> {
+    return this.unlockPdf(file, password ?? "")
+  }
+
+  private matches(
+    original: { pages: number; tokens: Set<string> },
+    check: { pages: number; tokens: Set<string> },
+  ): boolean {
+    if (check.pages !== original.pages || check.pages === 0) return false
+    if (original.tokens.size === 0) return true
+    let found = 0
+    for (const token of original.tokens) if (check.tokens.has(token)) found++
+    return found / original.tokens.size >= 0.8
+  }
+
+  private async inspectWithPdfJs(
+    bytes: Uint8Array,
+    password: string,
+  ): Promise<{ pages: number; tokens: Set<string> }> {
+    const { pdfjsLib } = await import("./pdfjs")
+    let doc
+    try {
+      doc = await pdfjsLib.getDocument({
+        data: bytes.slice(),
+        ...(password ? { password } : {}),
+      }).promise
+    } catch (err) {
+      const message = err instanceof Error ? err.message : ""
+      if (/password/i.test(message)) throw new Error("Incorrect password")
+      throw err
+    }
+    const tokens = new Set<string>()
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i)
+      const content = await page.getTextContent()
+      for (const item of content.items) {
+        if ("str" in item) {
+          for (const token of item.str.toLowerCase().split(/[^a-z0-9]+/)) {
+            if (token) tokens.add(token)
+          }
+        }
+      }
+    }
+    const pages = doc.numPages
+    await (doc as { destroy?: () => Promise<void> }).destroy?.()
+    return { pages, tokens }
+  }
+
+  /** Rebuild a password-free PDF from pdf.js renders + text layer. */
+  private async rebuildUnlocked(
+    bytes: Uint8Array,
+    password: string,
+  ): Promise<Uint8Array> {
+    const { pdfjsLib } = await import("./pdfjs")
+    const { PDFDocument, StandardFonts } = await import("pdf-lib")
+    const source = await pdfjsLib.getDocument({
+      data: bytes.slice(),
+      ...(password ? { password } : {}),
+    }).promise
+    const out = await PDFDocument.create()
+    const font = await out.embedFont(StandardFonts.Helvetica)
+    const scale = 2.5
+    for (let i = 1; i <= source.numPages; i++) {
+      const page = await source.getPage(i)
+      const viewport = page.getViewport({ scale: 1 })
+      const renderViewport = page.getViewport({ scale })
+      const canvas = document.createElement("canvas")
+      canvas.width = Math.floor(renderViewport.width)
+      canvas.height = Math.floor(renderViewport.height)
+      const ctx = canvas.getContext("2d")
+      if (!ctx) throw new Error("Unlock failed: canvas unavailable")
+      ctx.fillStyle = "white"
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      await page.render({ canvasContext: ctx, viewport: renderViewport, canvas } as never).promise
+      const jpeg = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("Unlock failed: page render"))),
+          "image/jpeg",
+          0.87,
+        ),
+      )
+      const image = await out.embedJpg(new Uint8Array(await jpeg.arrayBuffer()))
+      const outPage = out.addPage([viewport.width, viewport.height])
+      outPage.drawImage(image, {
+        x: 0,
+        y: 0,
+        width: viewport.width,
+        height: viewport.height,
+      })
+      // Invisible text layer so the rebuilt PDF stays searchable.
+      const content = await page.getTextContent()
+      for (const item of content.items) {
+        if (!("str" in item) || !item.str.trim()) continue
+        const text = item.str.replace(/[^\x20-\x7e\xa0-\xff]/g, "")
+        if (!text.trim()) continue
+        const [, , , d, e, f] = item.transform
+        const size = Math.max(4, Math.abs(d) || item.height || 10)
+        try {
+          outPage.drawText(text, {
+            x: e,
+            y: f,
+            size,
+            font,
+            opacity: 0,
+          })
+        } catch {
+          // Skip a glyph run pdf-lib cannot encode.
+        }
+      }
+    }
+    await (source as { destroy?: () => Promise<void> }).destroy?.()
+    return out.save({ useObjectStreams: false })
   }
 }

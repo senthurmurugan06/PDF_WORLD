@@ -7,6 +7,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { isLegacyXls } from "@/store/excelToPdfStore"
+import { LIBREOFFICE_PATH } from "./libreOfficePath"
 
 // ── Test Helpers ──────────────────────────────────────────────────────────
 
@@ -148,9 +149,9 @@ describe("LibreOffice Server Integration", () => {
 
 // ── 5. XLS Conversion (Integration — Direct LibreOffice CLI) ─────────────
 
-const LIBREOFFICE_PATH = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
 const testXlsPath =
-  "/Users/senthurmurugan/Downloads/2025-27 CSE - me  SEM-3- NOV-DEC2026 UNIV. RESULT ANALYSIS - BEFORE REVALUATION.xls"
+  process.env.XLS_FIXTURE_PATH ||
+  "test-files/test-spreadsheet.xls"
 
 describe("XLS Conversion via LibreOffice (Direct CLI)", () => {
   let loAvailable = false
@@ -327,7 +328,7 @@ describe("XLSX Regression", () => {
   ]
 
   for (const xlsxName of testXlsxFiles) {
-    const xlsxPath = `/Users/senthurmurugan/Downloads/PDF_WORLD/${xlsxName}`
+    const xlsxPath = `${process.env.XLSX_FIXTURE_DIR || "test-files"}/${xlsxName}`
 
     it(`should still convert ${xlsxName} via client engine`, async () => {
       const fs = await import("fs")
@@ -446,8 +447,7 @@ describe("XLSX Routing", () => {
 // ── 12. XLSX Conversion via LibreOffice (Direct CLI) ──────────────────────
 
 describe("XLSX Conversion via LibreOffice (Direct CLI)", () => {
-  const LIBREOFFICE_PATH = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
-  const testXlsxDir = "/Users/senthurmurugan/Downloads/PDF_WORLD/XLSX"
+    const testXlsxDir = process.env.XLSX_FIXTURE_DIR || "test-files"
   let loAvailable = false
 
   beforeAll(async () => {
@@ -567,8 +567,7 @@ describe("XLSX Conversion via LibreOffice (Direct CLI)", () => {
 // ── 13. Concurrent Conversion Tests ───────────────────────────────────────
 
 describe("Concurrent XLS/XLSX Conversions", () => {
-  const LIBREOFFICE_PATH = "/Applications/LibreOffice.app/Contents/MacOS/soffice"
-  let loAvailable = false
+    let loAvailable = false
 
   beforeAll(async () => {
     try {
@@ -591,8 +590,8 @@ describe("Concurrent XLS/XLSX Conversions", () => {
     const { promisify } = await import("util")
     const execFileAsync = promisify(execFile)
 
-    const xlsPath = "/Users/senthurmurugan/Downloads/2025-27 CSE - me  SEM-3- NOV-DEC2026 UNIV. RESULT ANALYSIS - BEFORE REVALUATION.xls"
-    const xlsxPath = path.join("/Users/senthurmurugan/Downloads/PDF_WORLD/XLSX", "Budget.xlsx")
+    const xlsPath = process.env.XLS_FIXTURE_PATH || "test-files/test-spreadsheet.xls"
+    const xlsxPath = path.join(process.env.XLSX_FIXTURE_DIR || "test-files", "Budget.xlsx")
 
     if (!fs.existsSync(xlsPath) || !fs.existsSync(xlsxPath)) {
       console.log("[SKIP] Test files not found")

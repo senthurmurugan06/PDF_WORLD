@@ -13,6 +13,7 @@ import {
   RotateCcw,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useCancelGuard } from "@/hooks/useCancelGuard"
 import { Separator } from "@/components/ui/separator"
 import {
   Tooltip,
@@ -33,6 +34,7 @@ export default function HtmlToolbar() {
 
   const { openHtmlPicker, openZipPicker, pasteHtml } = useHtmlEditor()
   const { startConversion, cancelConversion, isConverting, canConvert } = useHtmlRenderer()
+  const cancelGuarded = useCancelGuard(isConverting)
 
   return (
     <TooltipProvider>
@@ -99,7 +101,7 @@ export default function HtmlToolbar() {
           {isConverting ? (
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="destructive" size="sm" onClick={cancelConversion}>
+                <Button variant="destructive" size="sm" onClick={cancelConversion} disabled={cancelGuarded}>
                   <XCircle className="h-4 w-4 mr-1.5" />
                   Cancel
                 </Button>

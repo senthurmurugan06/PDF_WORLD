@@ -12,6 +12,7 @@ export function usePdfGenerator() {
   const abortRef = useRef<AbortController | null>(null)
 
   const generate = useCallback(async () => {
+    if (useJPGToPdfStore.getState().isGenerating) return null
     if (images.length === 0) {
       actions.setError("No images to convert")
       return null

@@ -39,6 +39,9 @@ function detectLibreOfficePath(): string {
     case 'darwin':
       return '/Applications/LibreOffice.app/Contents/MacOS/soffice';
     case 'win32':
+      // soffice.com is the console launcher: it prints --version output
+      // and waits for headless conversions. soffice.exe (GUI subsystem)
+      // returns no stdout, so availability checks fail against it.
       return 'C:\\Program Files\\LibreOffice\\program\\soffice.com';
     default:
       return '/usr/bin/libreoffice';
@@ -152,6 +155,8 @@ export class LibreOfficeExecutor {
       return this.cachedVersion;
     } catch (error) {
       log('INIT', 'LibreOffice not available', { path: this.config.binaryPath });
+      // Do not cache failures: LibreOffice may be installed or finish
+      // first-run setup after the helper starts; re-check next time.
       return { available: false, version: '', path: this.config.binaryPath };
     }
   }

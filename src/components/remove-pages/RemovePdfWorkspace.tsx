@@ -64,12 +64,9 @@ export function RemovePdfWorkspace({ onCancel }: RemovePdfWorkspaceProps) {
     }
   }, [documents])
 
-  // Cleanup on unmount
-  useEffect(() => {
-    return () => {
-      reset()
-    }
-  }, [reset])
+  // No reset-on-unmount: StrictMode simulated unmount would wipe the
+  // seeded selection (Phase 53.1). Stale files are replaced on the
+  // next selection and cleared on tool change (clearSeededStores).
 
   const canProcess = activeDocument && removedCount > 0 && !isProcessing
 

@@ -14,9 +14,8 @@ import {
 
 // ── Test Helpers ─────────────────────────────────────────────────────────────
 
-const LIBREOFFICE_PATH =
-  "/Applications/LibreOffice.app/Contents/MacOS/soffice";
-const PDF_WORLD_DIR = "/Users/senthurmurugan/Downloads/PDF_WORLD";
+import { LIBREOFFICE_PATH } from "./libreOfficePath";
+const PDF_WORLD_DIR = path.join(__dirname, "../..");
 const CONVERTED_DIR = "benchmark-results/converted";
 
 let loAvailable = false;

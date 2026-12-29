@@ -76,12 +76,9 @@ export default function PdfToWordWorkspace({ onCancel }: PdfToWordWorkspaceProps
     void usePdfToWordStore.getState().actions.checkServerHealth()
   }, [])
 
-  // Reset store on unmount
-  useEffect(() => {
-    return () => {
-      usePdfToWordStore.getState().actions.reset()
-    }
-  }, [])
+  // No reset-on-unmount: StrictMode simulated unmount would wipe the
+  // seeded selection (Phase 53.1). Stale files are replaced on the
+  // next selection and cleared on tool change (clearSeededStores).
 
   return (
     <div

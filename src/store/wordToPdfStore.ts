@@ -80,8 +80,8 @@ export const useWordToPdfStore = create<WordToPdfState & { actions: WordToPdfAct
     toggleSettings: () => set((s) => ({ showSettings: !s.showSettings })),
 
     startConversion: async () => {
-      const { files } = get()
-      if (files.length === 0) return
+      const { files, isConverting } = get()
+      if (files.length === 0 || isConverting) return
 
       set({ isConverting: true, totalProgress: 0, currentMessage: "Starting conversion...", error: null })
 

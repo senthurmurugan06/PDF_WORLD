@@ -118,18 +118,41 @@ export const useUnlockPdfStore = create<UnlockPdfStore>((set, get) => ({
                   ...f,
                   pageCount,
                   securityInfo,
-                  status: password ? ("awaitingPassword" as const) : ("analyzed" as const),
+                  status: "analyzed" as const,
                   thumbnails,
                 }
               : f
           ),
         }))
 
-        if (!securityInfo.hasUserPassword && !securityInfo.hasOwnerPassword) {
-          await get().actions.unlockFile(id)
-        }
+        // The PDF opened with the supplied password (or none, for
+        // unencrypted and owner-password-only files), so it can be
+        // unlocked right away.
+        await get().actions.unlockFile(id)
       } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to analyze PDF"
+        // pdf.js throws PasswordException ("No password given" /
+        // "Incorrect Password") for encrypted PDFs. That is not a
+        // dead-end error: open the password dialog for this file.
+        const needsPassword =
+          (err instanceof Error && err.name === "PasswordException") ||
+          /password/i.test(message)
+        if (needsPassword) {
+          set((state) => ({
+            files: state.files.map((f) =>
+              f.id === id
+                ? {
+                    ...f,
+                    status: "awaitingPassword" as const,
+                    error: password ? "Incorrect password" : null,
+                  }
+                : f
+            ),
+            passwordPromptFileId: id,
+            error: null,
+          }))
+          return
+        }
         set((state) => ({
           files: state.files.map((f) =>
             f.id === id
@@ -251,7 +274,7 @@ export const useUnlockPdfStore = create<UnlockPdfStore>((set, get) => ({
     unlockFile: async (fileId: string) => {
       const { files, settings, sessionPasswords } = get()
       const file = files.find((f) => f.id === fileId)
-      if (!file) return
+      if (!file || file.status === "unlocking") return
 
       const password = file.password || sessionPasswords[fileId] || ""
 
@@ -374,6 +397,7 @@ export const useUnlockPdfStore = create<UnlockPdfStore>((set, get) => ({
     },
 
     unlockAll: async () => {
+      if (get().isProcessing) return
       const { files } = get()
       const unlockable = files.filter(
         (f) =>
@@ -387,7 +411,17 @@ export const useUnlockPdfStore = create<UnlockPdfStore>((set, get) => ({
           const valid = await get().actions.validatePassword(file.id)
           if (valid) {
             await get().actions.unlockFile(file.id)
+          } else {
+            // Wrong password: back to the prompt, no download.
+            set({ passwordPromptFileId: file.id })
           }
+        } else if (
+          file.status === "awaitingPassword" ||
+          file.error === "Incorrect password"
+        ) {
+          // Encrypted and no password entered yet: ask for it
+          // instead of attempting an empty-password unlock.
+          set({ passwordPromptFileId: file.id })
         } else {
           await get().actions.unlockFile(file.id)
         }
@@ -465,7 +499,21 @@ export const useUnlockPdfStore = create<UnlockPdfStore>((set, get) => ({
         const updated = get().files.find((f) => f.id === fileId)
         if (updated?.status === "analyzed") {
           await get().actions.unlockFile(fileId)
+        } else {
+          set({ passwordPromptFileId: fileId })
         }
+      } else if (
+        file.status === "awaitingPassword" ||
+        file.error === "Incorrect password"
+      ) {
+        set((state) => ({
+          files: state.files.map((f) =>
+            f.id === fileId
+              ? { ...f, status: "awaitingPassword" as const }
+              : f
+          ),
+          passwordPromptFileId: fileId,
+        }))
       } else {
         await get().actions.unlockFile(fileId)
       }

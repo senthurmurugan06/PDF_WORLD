@@ -7,12 +7,23 @@ import { useJPGToPdfStore } from "@/store/jpgToPdfStore"
 import { validateImageFiles, createImageItem } from "@/lib/imageProcessor"
 import type { ImageItem, UploadProgress } from "@/types/jpgToPdf"
 
+// Batches currently being processed, keyed by file identity in
+// order. processFiles is async (decode each image, then append),
+// so a second call with the same selection while the first is
+// still in flight — React StrictMode's double effect re-running
+// the workspace seeding effect before any image reaches the
+// store — would append every image twice. The store cannot
+// dedupe this: at second-call time it is still empty. Guarding
+// the in-flight batch makes seeding idempotent; adding the same
+// file again after processing completes still works.
+const inFlightBatches = new Set<string>()
+
 export function useImageUpload() {
   const { actions } = useJPGToPdfStore()
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const abortRef = useRef<boolean>(false)
 
-  const processFiles = useCallback(
+  const processFilesInner = useCallback(
     async (files: File[]) => {
       abortRef.current = false
       const { valid, rejected } = validateImageFiles(files)
@@ -78,6 +89,21 @@ export function useImageUpload() {
     },
     [actions]
   )
+
+  const processFiles = useCallback(
+    async (files: File[]) => {
+      const batchKey = files.map((f) => `${f.name}::${f.size}`).join("|")
+      if (inFlightBatches.has(batchKey)) return
+      inFlightBatches.add(batchKey)
+      try {
+        await processFilesInner(files)
+      } finally {
+        inFlightBatches.delete(batchKey)
+      }
+    },
+    [processFilesInner]
+  )
+
 
   const handleFileInput = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {

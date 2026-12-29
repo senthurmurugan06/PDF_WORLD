@@ -18,6 +18,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useCancelGuard } from "@/hooks/useCancelGuard"
 import {
   Select,
   SelectContent,
@@ -66,6 +67,7 @@ export function PdfToMarkdownToolbar({
     cancelConversion,
     resetAll,
   } = usePdfToMarkdown();
+  const cancelGuarded = useCancelGuard(isConverting);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -124,7 +126,7 @@ export function PdfToMarkdownToolbar({
       </Button>
 
       {isConverting && (
-        <Button variant="destructive" size="sm" onClick={cancelConversion}>
+        <Button variant="destructive" size="sm" onClick={cancelConversion} disabled={cancelGuarded}>
           <Square className="w-4 h-4 mr-1" />
           Cancel
         </Button>

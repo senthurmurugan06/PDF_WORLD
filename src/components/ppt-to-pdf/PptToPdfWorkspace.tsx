@@ -9,6 +9,7 @@ import PptRightSidebar from "./PptRightSidebar"
 import PptPreviewArea from "./PptPreviewArea"
 import PptConversionProgress from "./PptConversionProgress"
 import { usePptToPdfStore } from "@/store/pptToPdfStore"
+import { syncSelectionToStore } from "@/lib/toolFileSeeding"
 
 interface PptToPdfWorkspaceProps {
   files: readonly File[]
@@ -22,9 +23,10 @@ export default function PptToPdfWorkspace({ files, onCancel }: PptToPdfWorkspace
 
   // Process initial files from ToolTemplate
   useEffect(() => {
-    if (files.length > 0) {
-      files.forEach((file) => addPresentation(file))
-    }
+    const state = usePptToPdfStore.getState()
+    syncSelectionToStore(files, state.presentations, state.actions.clearPresentations, (f) =>
+      f.forEach((file) => addPresentation(file)),
+    )
   }, [files, addPresentation])
 
   // Keyboard shortcuts

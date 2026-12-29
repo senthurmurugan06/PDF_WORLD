@@ -932,41 +932,44 @@ describe("Phase 33.2 — Client-Side Converter Validation", () => {
       }
     })
     
-    it("ocr-pdf should process PDF and return result", async () => {
+    it("ocr-pdf should fail honestly where genuine OCR cannot run", async () => {
       const { ocrPdf } = await import("@/lib/converters")
       const pdf = await createTestPdf(1)
-      
-      const result = await ocrPdf([pdf])
-      const validation = await validatePdfBlob(result.blob)
-      
-      expect(validation.isValid).toBe(true)
-      expect(result.filename).toContain("ocr")
-    }, 30000) // OCR can be slow
+
+      // Genuine OCR needs pdf.js page rendering + a tesseract.js
+      // worker, unavailable in jsdom. It must throw rather than
+      // return the old fake-success PDF ("OCR processing failed"
+      // text under a success message). Real OCR output is
+      // verified in system-test/browser/run_defect_fixes.py.
+      await expect(ocrPdf([pdf])).rejects.toThrow(/OCR failed/)
+    }, 30000)
     
-    it("redact-pdf should apply redaction to specified areas", async () => {
+    it("redact-pdf should fail honestly where rasterization cannot run", async () => {
       const { redactPdf } = await import("@/lib/converters")
       const pdf = await createTestPdf(1)
-      
-      const result = await redactPdf([pdf], {
-        redactAreas: [
-          { x: 50, y: 50, width: 200, height: 50, pageIndex: 0 }
-        ],
-        redactColor: '#000000'
-      })
-      
-      const validation = await validatePdfBlob(result.blob)
-      expect(validation.isValid).toBe(true)
-      expect(result.filename).toContain("redacted")
+
+      // Genuine redaction rasterizes affected pages with pdf.js so
+      // the text is not extractable; jsdom has no DOMMatrix/canvas,
+      // so it must throw rather than return a box drawn over live
+      // text. Real redaction output is verified in
+      // system-test/browser/run_medium_low_fixes.py.
+      await expect(
+        redactPdf([pdf], {
+          redactAreas: [
+            { x: 50, y: 50, width: 200, height: 50, pageIndex: 0 }
+          ],
+          redactColor: '#000000'
+        })
+      ).rejects.toThrow(/Redaction failed|Could not open/)
     })
     
-    it("redact-pdf should handle empty redact areas", async () => {
+    it("redact-pdf should refuse empty redact areas (no fake success)", async () => {
       const { redactPdf } = await import("@/lib/converters")
       const pdf = await createTestPdf(1)
-      
-      const result = await redactPdf([pdf], { redactAreas: [] })
-      const validation = await validatePdfBlob(result.blob)
-      
-      expect(validation.isValid).toBe(true)
+
+      await expect(redactPdf([pdf], { redactAreas: [] })).rejects.toThrow(
+        /Enter the text to redact/
+      )
     })
   })
   

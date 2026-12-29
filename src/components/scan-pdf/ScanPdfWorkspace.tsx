@@ -2,7 +2,7 @@
 // Scan to PDF - Workspace Component
 // ============================================================
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
 import { useScanPdfStore } from "@/store/scanPdfStore"
 import { useCapture } from "@/hooks/useCapture"
@@ -18,9 +18,11 @@ import { ScanPdfProgress } from "./ScanPdfProgress"
 
 interface ScanPdfWorkspaceProps {
   onCancel: () => void
+  /** Files already chosen on the upload screen; loaded once on mount. */
+  initialFiles?: File[]
 }
 
-export function ScanPdfWorkspace({ onCancel }: ScanPdfWorkspaceProps) {
+export function ScanPdfWorkspace({ onCancel, initialFiles }: ScanPdfWorkspaceProps) {
   const reset = useScanPdfStore((s) => s.actions.reset)
   const error = useScanPdfStore((s) => s.error)
   const clearError = useScanPdfStore((s) => s.actions.clearError)
@@ -60,6 +62,20 @@ export function ScanPdfWorkspace({ onCancel }: ScanPdfWorkspaceProps) {
       reset()
     }
   }, [reset])
+
+  // Load files chosen on the upload screen so the user is not asked
+  // twice. Guarded by an empty page list (not a ref) so a StrictMode
+  // remount, whose reset-on-unmount empties the store, re-loads them
+  // without duplicating pages in production.
+  const seededSignatureRef = useRef<string>("")
+  useEffect(() => {
+    if (!initialFiles?.length) return
+    const signature = initialFiles.map((f) => `${f.name}::${f.size}`).join("|")
+    if (seededSignatureRef.current === signature) return
+    if (useScanPdfStore.getState().pages.length > 0) return
+    seededSignatureRef.current = signature
+    void uploadImages(initialFiles)
+  }, [initialFiles, uploadImages])
 
   // Handle paste events
   useEffect(() => {

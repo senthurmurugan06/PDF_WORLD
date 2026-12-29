@@ -14,6 +14,7 @@ import {
   Loader2,
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useCancelGuard } from "@/hooks/useCancelGuard"
 import { Separator } from "@/components/ui/separator"
 import {
   Tooltip,
@@ -38,6 +39,7 @@ export default function PdfToWordToolbar() {
 
   const { openFilePicker } = usePdfWordUpload()
   const { startConversion, cancelConversion, isConverting, canConvert } = usePdfWordConversion()
+  const cancelGuarded = useCancelGuard(isConverting)
 
   const loadedFiles = files.filter((f) => f.status === "loaded" || f.status === "analyzed")
   const hasSelection = loadedFiles.some((f) => f.selectedPages.length > 0)
@@ -108,7 +110,7 @@ export default function PdfToWordToolbar() {
           {isConverting ? (
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="destructive" size="sm" onClick={cancelConversion}>
+                <Button variant="destructive" size="sm" onClick={cancelConversion} disabled={cancelGuarded}>
                   <XCircle className="h-4 w-4 mr-1.5" />
                   Cancel
                 </Button>

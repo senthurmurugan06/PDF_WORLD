@@ -59,6 +59,7 @@ is recorded, the production Docker image ships with the gated engine
 | `pptx-editable` | PDF → PPTX (editable text) | pdfplumber/pdfminer.six + python-pptx | MIT | No |
 | `pdfplumber-excel` | PDF → XLSX | pdfplumber + openpyxl | MIT | No |
 | `ocr` (pre-processor) | scanned PDF → text | Tesseract; OCRmyPDF if installed | Apache-2.0; MPL-2.0 | No |
+| Browser OCR (OCR PDF tool) | scanned PDF → searchable PDF | tesseract.js + tesseract.js-core (bundled worker/WASM) + English traineddata (`public/tesseract/eng.traineddata.gz`, from `@tesseract.js-data/eng` 4.0.0_best_int, sha256 RbTLNGckrBd08cNvQvGCuIe82yjr5j5v/5CsQfP8/5E=) | Apache-2.0; data package MIT | No |
 
 Notes:
 

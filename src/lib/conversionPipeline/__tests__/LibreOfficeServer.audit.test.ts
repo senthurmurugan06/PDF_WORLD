@@ -17,7 +17,7 @@ function createTestConfig(overrides: Partial<LibreOfficeServerConfig> = {}): Lib
   const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'libreoffice-audit-test-'));
   return {
     port: 9999,
-    binaryPath: '/Applications/LibreOffice.app/Contents/MacOS/soffice',
+    binaryPath: process.env.LIBREOFFICE_PATH || 'soffice',
     tempDir: testDir,
     conversionTimeout: 5000,
     maxConcurrent: 3,
@@ -87,8 +87,13 @@ describe('LibreOfficeExecutor - Audit Tests', () => {
       const workDir = path.join(testDir, `conv-${maliciousId}`);
       const normalizedWorkDir = path.resolve(workDir);
 
-      // Verify it stays within tempDir
-      expect(normalizedWorkDir).toMatch(/^\/private\/var\/folders\/|^\/var\/folders\//);
+      // Verify it stays within the system temp dir (macOS
+      // /private/var/folders/..., Linux /tmp, Windows %TEMP%).
+      const tmpRoot = fs.realpathSync(os.tmpdir());
+      expect(
+        normalizedWorkDir === tmpRoot ||
+          normalizedWorkDir.startsWith(tmpRoot + path.sep),
+      ).toBe(true);
     });
   });
 

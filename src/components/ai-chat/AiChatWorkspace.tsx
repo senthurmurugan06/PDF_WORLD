@@ -6,6 +6,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import { Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAiChat } from "@/hooks/useAiChat";
+import { useAiChatStore } from "@/store/aiChatStore";
 import { AiChatToolbar } from "./AiChatToolbar";
 import { AiChatSidebar } from "./AiChatSidebar";
 import { AiChatPanel } from "./AiChatPanel";
@@ -16,10 +17,13 @@ import { AiChatProgress } from "./AiChatProgress";
 
 interface AiChatWorkspaceProps {
   fileId?: string;
+  /** Files already chosen on the upload screen; loaded once on mount. */
+  initialFiles?: File[];
 }
 
 export default function AiChatWorkspace({
   fileId: _fileId,
+  initialFiles,
 }: AiChatWorkspaceProps) {
   const {
     status,
@@ -35,6 +39,25 @@ export default function AiChatWorkspace({
 
   const dropRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    return () => {
+      useAiChatStore.getState().reset();
+    }
+  }, []);
+
+  // Load the file chosen on the upload screen so the user is not asked twice
+  useEffect(() => {
+    if (!initialFiles?.length) return;
+    const file = initialFiles[0];
+    setSelectedFile(file);
+    const current = useAiChatStore.getState().document;
+    if (current && current.name === file.name && current.size === file.size) return;
+    void (async () => {
+      await loadPdf(file);
+      await processDocument(file);
+    })();
+  }, [initialFiles, loadPdf, processDocument]);
 
   const handleDrop = useCallback(
     async (e: React.DragEvent) => {

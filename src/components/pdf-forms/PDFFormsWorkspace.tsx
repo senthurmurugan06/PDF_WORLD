@@ -33,7 +33,9 @@ export function PDFFormsWorkspace({ files, onCancel }: PDFFormsWorkspaceProps) {
   const [showPreview, setShowPreview] = useState(false)
 
   useEffect(() => {
-    if (file && !storeFile) {
+    // Load the newly selected document even if a previous one is
+    // still in the store (cancel/revisit with a different file).
+    if (file && (!storeFile || storeFile.name !== file.name || storeFile.size !== file.size)) {
       loadPDF(file)
     }
   }, [file, storeFile, loadPDF])

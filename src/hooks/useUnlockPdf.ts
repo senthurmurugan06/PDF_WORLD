@@ -57,14 +57,12 @@ export function useUnlockPdf() {
     )
   }, [files])
 
+  // Download is only offered when every file actually unlocked;
+  // counting pending/error as "completed" showed a Download
+  // button that did nothing for password-protected files.
   const allCompleted = useMemo(() => {
     if (files.length === 0) return false
-    return files.every(
-      (f) =>
-        f.status === "completed" ||
-        f.status === "pending" ||
-        f.status === "error"
-    )
+    return files.every((f) => f.status === "completed")
   }, [files])
 
   const completedCount = useMemo(
@@ -72,11 +70,9 @@ export function useUnlockPdf() {
     [files]
   )
 
-  useEffect(() => {
-    return () => {
-      reset()
-    }
-  }, [reset])
+  // No reset-on-unmount: StrictMode simulated unmount would wipe the
+  // seeded selection (Phase 53.1). Stale files are replaced on the
+  // next selection and cleared on tool change (clearSeededStores).
 
   return {
     files,

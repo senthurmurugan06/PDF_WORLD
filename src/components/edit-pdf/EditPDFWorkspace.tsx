@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { TopToolbar } from "./TopToolbar"
 import { LeftSidebar } from "./LeftSidebar"
 import { RightSidebar } from "./RightSidebar"
@@ -20,7 +20,10 @@ export function EditPDFWorkspace({ files, onCancel }: EditPDFWorkspaceProps) {
   const { pageCanvases, pages } = useEditPDFStore()
   const { toast } = useToast()
 
+  const savingRef = useRef(false)
   const handleSave = async () => {
+    if (savingRef.current) return
+    savingRef.current = true
     setIsProcessing(true)
     try {
       await saveEditedPDF(file, pageCanvases, pages)
@@ -36,6 +39,7 @@ export function EditPDFWorkspace({ files, onCancel }: EditPDFWorkspaceProps) {
         variant: "destructive",
       })
     } finally {
+      savingRef.current = false
       setIsProcessing(false)
     }
   }

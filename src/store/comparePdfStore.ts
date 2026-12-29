@@ -147,6 +147,7 @@ export const useComparePdfStore = create<ComparePdfStore>((set, get) => ({
     },
 
     runComparison: async () => {
+      if (get().isProcessing) return
       const { originalFile, revisedFile, settings } = get()
       if (!originalFile || !revisedFile) {
         set({ error: "Both files must be loaded" })

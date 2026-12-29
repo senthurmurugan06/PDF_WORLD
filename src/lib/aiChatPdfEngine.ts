@@ -146,6 +146,11 @@ export function createPdfChatEngine(): IPdfChatEngine {
     conversationHistory: ChatMessage[],
     config: AiProviderConfig
   ): AsyncGenerator<string> {
+    if (!config.apiKey && config.provider !== "ollama") {
+      throw new Error(
+        "Please configure your AI provider API key in Settings before asking questions."
+      );
+    }
     const systemPrompt = buildSystemPrompt();
     const userPrompt = buildUserPrompt(query, context, conversationHistory);
 

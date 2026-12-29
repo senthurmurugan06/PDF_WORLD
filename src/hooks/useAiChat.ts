@@ -78,6 +78,10 @@ export function useAiChat() {
         };
 
         store.setDocument(doc);
+        // A new document starts a fresh conversation: previous
+        // document's messages must not leak into this session.
+        store.setMessages([]);
+        store.setActiveConversation(null);
         store.setStatus("loaded");
       } catch (err) {
         const message = err instanceof Error ? err.message : "Failed to load PDF";
@@ -103,9 +107,13 @@ export function useAiChat() {
 
         chunksRef.current = chunks;
 
-        if (store.document) {
+        // Read fresh state: the captured store.document may be the
+        // previous document (or null on first load), which would
+        // resurrect it over the file just selected.
+        const currentDocument = useAiChatStore.getState().document;
+        if (currentDocument && currentDocument.name === file.name) {
           store.setDocument({
-            ...store.document,
+            ...currentDocument,
             status: "ready",
             chunks,
           });
@@ -115,7 +123,7 @@ export function useAiChat() {
         const conversation = {
           id: crypto.randomUUID(),
           title: "New Conversation",
-          documentId: store.document?.id || "",
+          documentId: useAiChatStore.getState().document?.id || "",
           messages: [],
           createdAt: new Date(),
           updatedAt: new Date(),
@@ -141,7 +149,19 @@ export function useAiChat() {
 
   const sendMessage = useCallback(
     async (content: string) => {
-      if (!store.document || chunksRef.current.length === 0) return;
+      // Chunks live on the shared store document: this hook is
+      // instantiated per component, so a local ref filled by the
+      // workspace instance is empty in the panel instance and
+      // sending silently no-opped.
+      const chunks =
+        useAiChatStore.getState().document?.chunks ?? chunksRef.current;
+      if (!store.document || chunks.length === 0) {
+        store.setError(
+          "Document is still processing. Wait for it to finish loading, then ask again."
+        );
+        return;
+      }
+      if (useAiChatStore.getState().isStreaming) return;
 
       // Add user message
       const userMessage: ChatMessage = {
@@ -155,11 +175,27 @@ export function useAiChat() {
       };
       store.addMessage(userMessage);
 
+      const provider = store.settings.provider;
+      if (!provider.apiKey && provider.provider !== "ollama") {
+        store.addMessage({
+          id: nextMessageId(),
+          role: "assistant",
+          content:
+            "Please configure your AI provider API key in Settings before asking questions. No answer was generated.",
+          timestamp: new Date(),
+          citations: [],
+          isStreaming: false,
+          confidence: 0,
+        });
+        store.setStatus("ready");
+        return;
+      }
+
       // Search for relevant chunks
       store.setStatus("chatting");
       const searchResults = engine.searchChunks(
         content,
-        chunksRef.current,
+        chunks,
         store.settings.maxContextChunks
       );
       store.setSearchResults(searchResults);
@@ -212,6 +248,12 @@ export function useAiChat() {
 
         // Generate suggested follow-up questions
         const suggestedQuestions = generateFollowUpQuestions(content, fullResponse);
+
+        if (!fullResponse.trim()) {
+          throw new Error(
+            "The AI provider returned an empty response. Check your provider settings and try again."
+          );
+        }
 
         store.updateMessage(assistantMessageId, {
           isStreaming: false,

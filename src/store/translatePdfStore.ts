@@ -168,6 +168,7 @@ export const useTranslatePdfStore = create<TranslatePdfStore>((set, get) => ({
     },
 
     translate: async () => {
+      if (get().isProcessing) return
       const {
         files,
         selectedFileId,

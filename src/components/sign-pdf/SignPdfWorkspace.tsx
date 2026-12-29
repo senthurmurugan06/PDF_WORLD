@@ -1,6 +1,7 @@
 import { useCallback, useState, useEffect, useRef } from "react"
 import { useShallow } from "zustand/react/shallow"
 import { useSignPdfStore } from "@/store/signPdfStore"
+import { syncSelectionToStore } from "@/lib/toolFileSeeding"
 import { usePdfSigning } from "@/hooks/sign-pdf/usePdfSigning"
 import { pdfjsLib } from "@/lib/pdfjs"
 import { cn } from "@/lib/utils"
@@ -73,9 +74,12 @@ export function SignPdfWorkspace({ files: initialFiles }: SignPdfWorkspaceProps)
   const { addFiles, startSigning, cancelSigning, downloadAll } = usePdfSigning()
 
   useEffect(() => {
-    if (initialFiles && initialFiles.length > 0 && !filesAddedRef.current) {
+    if (!initialFiles || initialFiles.length === 0) return
+    const state = useSignPdfStore.getState()
+    // Replace stale files from a previous session; no-op when the
+    // store already holds exactly this selection.
+    if (syncSelectionToStore(initialFiles, state.files, state.actions.clearFiles, (f) => addFiles(f))) {
       filesAddedRef.current = true
-      addFiles(initialFiles)
     }
   }, [initialFiles, addFiles])
 
@@ -98,6 +102,7 @@ export function SignPdfWorkspace({ files: initialFiles }: SignPdfWorkspaceProps)
       if (selectedFiles.length > 0) {
         addFiles(selectedFiles)
       }
+      e.target.value = ""
     },
     [addFiles]
   )

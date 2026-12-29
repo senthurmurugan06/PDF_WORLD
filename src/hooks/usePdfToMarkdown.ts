@@ -74,6 +74,12 @@ export function usePdfToMarkdown() {
         };
 
         store.setDocument(doc);
+        // Clear the previous document's output so stale markdown
+        // is never shown beside the newly selected PDF.
+        store.setMarkdownResult(null);
+        store.setContent(null);
+        store.setImages([]);
+        store.setMarkdownPreviewHtml("");
         store.setStatus("loaded");
       } catch (err) {
         const message =
@@ -100,6 +106,7 @@ export function usePdfToMarkdown() {
 
   const convertPdf = useCallback(
     async (file: File) => {
+      if (usePdfMarkdownStore.getState().isConverting) return;
       try {
         abortRef.current = new AbortController();
         store.setIsConverting(true);

@@ -22,7 +22,7 @@ function createTestConfig(overrides = {}) {
   const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'isolation-test-'));
   return {
     tempDir: testDir,
-    libreOfficePath: '/Applications/LibreOffice.app/Contents/MacOS/soffice',
+    libreOfficePath: process.env.LIBREOFFICE_PATH || 'soffice',
     conversionTimeout: 5000,
     keepTempFiles: false,
     ...overrides,

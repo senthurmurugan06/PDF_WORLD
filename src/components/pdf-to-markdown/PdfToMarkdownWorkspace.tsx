@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePdfToMarkdown } from "@/hooks/usePdfToMarkdown";
+import { usePdfMarkdownStore } from "@/store/pdfMarkdownStore";
 import { PdfToMarkdownToolbar } from "./PdfToMarkdownToolbar";
 import { PdfViewer } from "./PdfViewer";
 import { MarkdownViewer } from "./MarkdownViewer";
@@ -24,10 +25,13 @@ import { ContinueToAnotherTool } from "./ContinueToAnotherTool";
 
 interface PdfToMarkdownWorkspaceProps {
   fileId?: string;
+  /** Files already chosen on the upload screen; loaded once on mount. */
+  initialFiles?: File[];
 }
 
 export default function PdfToMarkdownWorkspace({
   fileId: _fileId,
+  initialFiles,
 }: PdfToMarkdownWorkspaceProps) {
   const {
     document: doc,
@@ -47,6 +51,24 @@ export default function PdfToMarkdownWorkspace({
 
   const dropRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Fresh session on unmount; load guard below re-loads after a
+  // StrictMode remount because the store document was cleared.
+  useEffect(() => {
+    return () => {
+      usePdfMarkdownStore.getState().reset();
+    }
+  }, []);
+
+  // Load the file chosen on the upload screen so the user is not asked twice
+  useEffect(() => {
+    if (!initialFiles?.length) return;
+    const file = initialFiles[0];
+    setSelectedFile(file);
+    const current = usePdfMarkdownStore.getState().document;
+    if (current && current.name === file.name && current.size === file.size) return;
+    void loadPdf(file);
+  }, [initialFiles, loadPdf]);
 
   // Handle file drop
   const handleDrop = useCallback(

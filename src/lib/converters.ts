@@ -1,6 +1,6 @@
 import { jsPDF } from "jspdf"
 import autoTable from "jspdf-autotable"
-import { PDFDocument, degrees, rgb, StandardFonts } from "pdf-lib"
+import { PDFDocument, PDFName, degrees, rgb, StandardFonts } from "pdf-lib"
 import * as XLSX from "xlsx"
 import JSZip from "jszip"
 import html2canvas from "html2canvas"
@@ -36,6 +36,40 @@ function readFileAsArrayBuffer(file: File): Promise<ArrayBuffer> {
     reader.onerror = () => rej(reader.error)
     reader.readAsArrayBuffer(file)
   })
+}
+
+/**
+ * Load a PDF with a clear, user-facing error. pdf-lib's raw errors
+ * (e.g. TypeError reading 'Pages' on a corrupt file) must never be
+ * the only feedback: the UI shows this message in a toast.
+ */
+export async function loadPdfDocument(
+  buf: ArrayBuffer,
+  fileName?: string,
+  options?: Parameters<typeof PDFDocument.load>[1],
+): Promise<PDFDocument> {
+  if (!buf || buf.byteLength === 0) {
+    throw new Error(
+      `${fileName ?? "This file"} is empty (0 bytes) and cannot be processed.`,
+    )
+  }
+  try {
+    const doc = await PDFDocument.load(buf, options)
+    if (doc.getPageCount() === 0) {
+      throw new Error("no pages")
+    }
+    return doc
+  } catch (err) {
+    const message = err instanceof Error ? err.message : ""
+    if (/encrypt|password/i.test(message)) {
+      throw new Error(
+        "Could not open this PDF: it is password-protected. Unlock it first, then try again.",
+      )
+    }
+    throw new Error(
+      `Could not open this PDF${fileName ? ` (${fileName})` : ""}: the file appears to be corrupt or damaged, or it is not a valid PDF.`,
+    )
+  }
 }
 
 function readFileAsDataURL(file: File): Promise<string> {
@@ -363,7 +397,7 @@ export async function mergePdfs(files: File[]): Promise<ConversionResult> {
   const merged = await PDFDocument.create()
   for (const file of files) {
     const buf = await readFileAsArrayBuffer(file)
-    const src = await PDFDocument.load(buf)
+    const src = await loadPdfDocument(buf, file.name)
     const pages = await merged.copyPages(src, src.getPageIndices())
     pages.forEach(p => merged.addPage(p))
   }
@@ -373,7 +407,7 @@ export async function mergePdfs(files: File[]): Promise<ConversionResult> {
 
 export async function splitPdf(files: File[]): Promise<ConversionResult[]> {
   const buf  = await readFileAsArrayBuffer(files[0])
-  const src  = await PDFDocument.load(buf)
+  const src  = await loadPdfDocument(buf, files[0].name)
   const base = files[0].name.replace(/\.[^.]+$/, "")
   const results: ConversionResult[] = []
 
@@ -395,7 +429,7 @@ export async function rotatePdf(
   for (let i = 0; i < files.length; i++) {
     const file = files[i]
     const buf = await readFileAsArrayBuffer(file)
-    const doc = await PDFDocument.load(buf)
+    const doc = await loadPdfDocument(buf, file.name)
     
     const pages = doc.getPages()
     pages.forEach((p, idx) => {
@@ -414,7 +448,7 @@ export async function rotatePdf(
 
 export async function compressPdf(files: File[]): Promise<ConversionResult> {
   const buf  = await readFileAsArrayBuffer(files[0])
-  const doc  = await PDFDocument.load(buf, { updateMetadata: false })
+  const doc  = await loadPdfDocument(buf, files[0].name, { updateMetadata: false })
   const bytes = await doc.save({ useObjectStreams: true })
   const base  = files[0].name.replace(/\.[^.]+$/, "")
   return { blob: new Blob([bytes as any], { type: "application/pdf" }), filename: `${base}_compressed.pdf` }
@@ -442,7 +476,7 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } {
 
 export async function addPageNumbers(files: File[], options?: PageNumberOptions): Promise<ConversionResult> {
   const buf   = await readFileAsArrayBuffer(files[0])
-  const doc   = await PDFDocument.load(buf)
+  const doc   = await loadPdfDocument(buf, files[0].name)
   const pages = doc.getPages()
 
   // Embed standard Helvetica font to guarantee rendering in all browsers/readers
@@ -575,7 +609,7 @@ export interface WatermarkOptions {
 
 export async function addWatermark(files: File[], options?: WatermarkOptions): Promise<ConversionResult> {
   const buf = await readFileAsArrayBuffer(files[0])
-  const doc = await PDFDocument.load(buf)
+  const doc = await loadPdfDocument(buf, files[0].name)
   const pages = doc.getPages()
 
   const text = options?.text ?? "WATERMARK"
@@ -744,7 +778,7 @@ export interface CropOptions {
 
 export async function cropPdf(files: File[], options?: CropOptions): Promise<ConversionResult> {
   const buf = await readFileAsArrayBuffer(files[0])
-  const doc = await PDFDocument.load(buf)
+  const doc = await loadPdfDocument(buf, files[0].name)
   const pages = doc.getPages()
 
   if (!options || Object.keys(options.cropBoxes).length === 0) {
@@ -791,7 +825,7 @@ export async function extractPages(
   options?: { pages?: number[] | string; includeOriginal?: boolean }
 ): Promise<ConversionResult[]> {
   const buf = await readFileAsArrayBuffer(files[0])
-  const src = await PDFDocument.load(buf)
+  const src = await loadPdfDocument(buf, files[0].name)
   const base = files[0].name.replace(/\.[^.]+$/, "")
   const results: ConversionResult[] = []
   
@@ -866,7 +900,7 @@ export async function removePages(
   options?: { pages?: number[] | string }
 ): Promise<ConversionResult> {
   const buf = await readFileAsArrayBuffer(files[0])
-  const doc = await PDFDocument.load(buf)
+  const doc = await loadPdfDocument(buf, files[0].name)
   const totalPages = doc.getPageCount()
   
   let pagesToRemove: number[] = []
@@ -896,14 +930,6 @@ export async function removePages(
   const bytes = await doc.save()
   const base = files[0].name.replace(/\.[^.]+$/, "")
   return { blob: new Blob([bytes as any], { type: "application/pdf" }), filename: `${base}_edited.pdf` }
-}
-
-export async function genericPdfProcess(files: File[], suffix: string): Promise<ConversionResult> {
-  const buf   = await readFileAsArrayBuffer(files[0])
-  const doc   = await PDFDocument.load(buf)
-  const bytes = await doc.save()
-  const base  = files[0].name.replace(/\.[^.]+$/, "")
-  return { blob: new Blob([bytes as any], { type: "application/pdf" }), filename: `${base}_${suffix}.pdf` }
 }
 
 export async function repairPdf(files: File[]): Promise<ConversionResult> {
@@ -941,7 +967,14 @@ export async function repairPdf(files: File[]): Promise<ConversionResult> {
     console.warn('PDF repair attempt failed, trying alternative approach:', error)
     
     // Alternative: try loading with different options
-    const doc = await PDFDocument.load(buf, { ignoreEncryption: true })
+    let doc
+    try {
+      doc = await PDFDocument.load(buf, { ignoreEncryption: true })
+    } catch {
+      throw new Error(
+        `Could not repair this PDF (${files[0].name}): the file appears to be corrupt or damaged beyond repair.`,
+      )
+    }
     const bytes = await doc.save()
     const base = files[0].name.replace(/\.[^.]+$/, "")
     return { 
@@ -952,150 +985,357 @@ export async function repairPdf(files: File[]): Promise<ConversionResult> {
 }
 
 export async function ocrPdf(files: File[]): Promise<ConversionResult> {
+  if (!files || files.length === 0) {
+    throw new Error("OCR failed: no file selected")
+  }
   const buf = await readFileAsArrayBuffer(files[0])
-  const doc = await PDFDocument.load(buf)
-  
-  // Dynamically import Tesseract.js
-  const Tesseract = await import('tesseract.js')
-  
-  const pages = doc.getPages()
-  const ocrResults: string[] = []
-  
-  // OCR each page
-  for (let i = 0; i < Math.min(pages.length, 10); i++) { // Limit to 10 pages for performance
-    const page = pages[i]
-    const { width, height } = page.getSize()
-    
-    // Create a canvas for rendering
-    const canvas = document.createElement('canvas')
-    canvas.width = width
-    canvas.height = height
-    const ctx = canvas.getContext('2d')
-    
-    if (ctx) {
-      // White background
-      ctx.fillStyle = 'white'
-      ctx.fillRect(0, 0, width, height)
-      
-      // Note: Actual page rendering would require pdf.js
-      // For now, we'll create a placeholder that indicates OCR was attempted
-      ctx.fillStyle = 'black'
-      ctx.font = '12px Arial'
-      ctx.fillText(`Page ${i + 1} - OCR processing attempted`, 10, 30)
-      
+
+  // Render the actual pages with pdf.js (already used across the
+  // app) and OCR those renders with tesseract.js. Worker, WASM
+  // core and English traineddata are all bundled locally — the
+  // tesseract.js defaults load them from a CDN, which fails
+  // offline and leaks document processing to a third party.
+  let pdf
+  try {
+    const { pdfjsLib } = await import("./pdfjs")
+    pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error"
+    throw new Error(
+      /password/i.test(message)
+        ? "OCR failed: this PDF is password-protected. Unlock it first, then run OCR."
+        : `OCR failed: could not open this PDF (${message})`,
+    )
+  }
+
+  const [{ createWorker }, workerModule, coreModule] = await Promise.all([
+    import("tesseract.js"),
+    import("tesseract.js/dist/worker.min.js?url"),
+    import("tesseract.js-core/tesseract-core-lstm.wasm.js?url"),
+  ])
+
+  let worker
+  try {
+    worker = await createWorker("eng", 1 /* LSTM only */, {
+      workerPath: workerModule.default,
+      corePath: coreModule.default,
+      langPath: `${import.meta.env.BASE_URL}tesseract`,
+      workerBlobURL: false,
+      gzip: true,
+    })
+  } catch (err) {
+    await (pdf as { destroy?: () => Promise<void> }).destroy?.()
+    const message = err instanceof Error ? err.message : "unknown error"
+    throw new Error(`OCR failed: could not start the OCR engine (${message})`)
+  }
+
+  try {
+    const newDoc = await PDFDocument.create()
+    const font = await newDoc.embedFont(StandardFonts.Helvetica)
+    let recognizedWords = 0
+
+    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+      const page = await pdf.getPage(pageNum)
+      const baseViewport = page.getViewport({ scale: 1 })
+      // ~216 DPI for A4: a good accuracy/speed balance for OCR.
+      const scale = Math.min(3, Math.max(1.5, 1800 / baseViewport.width))
+      const viewport = page.getViewport({ scale })
+      const canvas = document.createElement("canvas")
+      canvas.width = Math.floor(viewport.width)
+      canvas.height = Math.floor(viewport.height)
+      const ctx = canvas.getContext("2d")
+      if (!ctx) throw new Error("OCR failed: canvas unavailable")
+      ctx.fillStyle = "white"
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      await page.render({
+        canvasContext: ctx,
+        viewport,
+        canvas,
+      } as never).promise
+
+      let data
       try {
-        const { data: { text } } = await Tesseract.recognize(canvas, 'eng')
-        ocrResults.push(`Page ${i + 1}:\n${text}`)
-      } catch {
-        ocrResults.push(`Page ${i + 1}: OCR processing failed`)
+        ;({ data } = await worker.recognize(canvas, {}, { text: true, blocks: true }))
+      } catch (err) {
+        const message = err instanceof Error ? err.message : "unknown error"
+        throw new Error(`OCR failed on page ${pageNum}: ${message}`)
+      }
+
+      // Searchable output: the rendered page as an image with the
+      // recognized words as an invisible text layer at their
+      // original positions.
+      const jpeg = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("OCR failed: page render"))),
+          "image/jpeg",
+          0.87,
+        ),
+      )
+      const image = await newDoc.embedJpg(
+        new Uint8Array(await jpeg.arrayBuffer()),
+      )
+      const outPage = newDoc.addPage([baseViewport.width, baseViewport.height])
+      outPage.drawImage(image, {
+        x: 0,
+        y: 0,
+        width: baseViewport.width,
+        height: baseViewport.height,
+      })
+
+      for (const block of data.blocks ?? []) {
+        for (const paragraph of block.paragraphs) {
+          for (const line of paragraph.lines) {
+            for (const word of line.words) {
+              if (word.confidence < 20) continue
+              const text = word.text.replace(/[^\x20-\x7e\xa0-\xff]/g, "")
+              if (!text.trim()) continue
+              recognizedWords++
+              const height = (word.bbox.y1 - word.bbox.y0) / scale
+              try {
+                outPage.drawText(text, {
+                  x: word.bbox.x0 / scale,
+                  y: baseViewport.height - word.bbox.y1 / scale,
+                  size: Math.max(4, height * 0.9),
+                  font,
+                  opacity: 0,
+                })
+              } catch {
+                // Skip a word pdf-lib cannot encode.
+              }
+            }
+          }
+        }
       }
     }
-  }
-  
-  // Create a new PDF with OCR results as text
-  const newDoc = await PDFDocument.create()
-  const font = await newDoc.embedFont(StandardFonts.Helvetica)
-  
-  const ocrText = ocrResults.join('\n\n')
-  const lines = ocrText.split('\n')
-  
-  // Add content to new PDF
-  let currentPage = newDoc.addPage()
-  let y = currentPage.getHeight() - 50
-  const lineHeight = 14
-  const margin = 50
-  
-  for (const line of lines) {
-    if (y < margin) {
-      currentPage = newDoc.addPage()
-      y = currentPage.getHeight() - 50
+
+    if (recognizedWords === 0) {
+      throw new Error(
+        "OCR found no readable text in this PDF. The pages may be blank or the scan quality too low.",
+      )
     }
-    
-    currentPage.drawText(line, {
-      x: margin,
-      y,
-      size: 10,
-      font,
-      color: rgb(0, 0, 0)
-    })
-    y -= lineHeight
-  }
-  
-  const bytes = await newDoc.save()
-  const base = files[0].name.replace(/\.[^.]+$/, "")
-  return { 
-    blob: new Blob([bytes as any], { type: "application/pdf" }), 
-    filename: `${base}_ocr.pdf` 
+
+    const bytes = await newDoc.save()
+    const base = files[0].name.replace(/\.[^.]+$/, "")
+    return {
+      blob: new Blob([bytes as BlobPart], { type: "application/pdf" }),
+      filename: `${base}_ocr.pdf`,
+    }
+  } finally {
+    await worker.terminate().catch(() => {})
+    await (pdf as { destroy?: () => Promise<void> }).destroy?.().catch(() => {})
   }
 }
 
+export interface RedactArea {
+  x: number
+  y: number
+  width: number
+  height: number
+  pageIndex: number
+}
+
+/**
+ * Genuine redaction. Drawing a black box over text leaves the text
+ * extractable, so every page that contains a redaction is rasterized
+ * (rendered to an image, boxes burned in) and rebuilt as an image
+ * page with no text layer, annotations or form fields. Pages without
+ * redactions are copied as-is (annotations stripped in search mode,
+ * so the searched text cannot hide in a link/form annotation).
+ * Metadata is not carried over. Nothing-to-redact and no-match are
+ * honest errors, never a fake "redacted" copy of the original.
+ */
 export async function redactPdf(
-  files: File[], 
-  options?: { 
-    redactAreas?: { x: number; y: number; width: number; height: number; pageIndex: number }[];
+  files: File[],
+  options?: {
+    redactAreas?: RedactArea[];
     searchText?: string;
     redactColor?: string;
   }
 ): Promise<ConversionResult> {
+  if (!files || files.length === 0) {
+    throw new Error("Redaction failed: no file selected")
+  }
+  const searchText = options?.searchText?.trim() ?? ""
+  const areas = (options?.redactAreas ?? []).filter(
+    (a) => a.width > 0 && a.height > 0 && a.pageIndex >= 0,
+  )
+  if (!searchText && areas.length === 0) {
+    throw new Error(
+      "Enter the text to redact first — nothing was redacted.",
+    )
+  }
+
   const buf = await readFileAsArrayBuffer(files[0])
-  const doc = await PDFDocument.load(buf)
-  const pages = doc.getPages()
-  
-  const redactColor = options?.redactColor || '#000000'
-  const hex = redactColor.replace('#', '')
-  const r = parseInt(hex.substring(0, 2), 16) / 255
-  const g = parseInt(hex.substring(2, 4), 16) / 255
-  const b = parseInt(hex.substring(4, 6), 16) / 255
-  
-  // Apply redaction to specified areas
-  if (options?.redactAreas) {
-    for (const area of options.redactAreas) {
-      if (area.pageIndex >= 0 && area.pageIndex < pages.length) {
-        const page = pages[area.pageIndex]
-        
-        // Draw redaction rectangle
-        page.drawRectangle({
-          x: area.x,
-          y: area.y,
-          width: area.width,
-          height: area.height,
-          color: rgb(r, g, b),
-          opacity: 1
-        })
-        
-        // Add "REDACTED" text over the area
-        try {
-          const font = await doc.embedFont(StandardFonts.Helvetica)
-          const textWidth = font.widthOfTextAtSize('REDACTED', 12)
-          const textX = area.x + (area.width - textWidth) / 2
-          const textY = area.y + area.height / 2 - 4
-          
-          page.drawText('REDACTED', {
-            x: textX,
-            y: textY,
-            size: 12,
-            font,
-            color: rgb(1, 1, 1) // White text on black background
+  // Validate with pdf-lib first for a clear corrupt/encrypted error.
+  const srcDoc = await loadPdfDocument(buf, files[0].name)
+  const pageCount = srcDoc.getPageCount()
+
+  let pdfjsLib
+  try {
+    ;({ pdfjsLib } = await import("./pdfjs"))
+  } catch {
+    throw new Error("Redaction failed: the PDF engine could not be loaded.")
+  }
+  let pdf
+  try {
+    pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown error"
+    throw new Error(
+      /password/i.test(message)
+        ? "Redaction failed: this PDF is password-protected. Unlock it first, then redact."
+        : `Could not open this PDF (${files[0].name}): the file appears to be corrupt or damaged, or it is not a valid PDF.`,
+    )
+  }
+
+  try {
+    // pageIndex -> redaction rectangles in PDF coordinates (bottom-origin)
+    const rectsByPage = new Map<number, RedactArea[]>()
+    const addRect = (r: RedactArea) => {
+      const list = rectsByPage.get(r.pageIndex) ?? []
+      list.push(r)
+      rectsByPage.set(r.pageIndex, list)
+    }
+    for (const area of areas) {
+      if (area.pageIndex < pageCount) addRect(area)
+    }
+
+    let matchCount = 0
+    if (searchText) {
+      const needle = searchText.toLowerCase()
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        const page = await pdf.getPage(pageNum)
+        const content = await page.getTextContent()
+        const items = content.items
+          .filter((i): i is typeof i & { str: string } => "str" in i)
+          .map((i) => {
+            const it = i as unknown as {
+              str: string
+              transform: number[]
+              width: number
+              height: number
+            }
+            return {
+              text: it.str,
+              x: it.transform[4],
+              y: it.transform[5],
+              width: it.width,
+              fontSize: Math.abs(it.transform[3]) || it.height || 12,
+            }
           })
-        } catch {
-          // Font embedding failed, skip text
+        // Search across items on the page (a phrase may be split
+        // into several text items), mapping match offsets back to
+        // per-item rectangles.
+        let haystack = ""
+        const spans: { start: number; end: number; item: (typeof items)[number] }[] = []
+        for (const item of items) {
+          if (haystack && !haystack.endsWith(" ")) haystack += " "
+          const start = haystack.length
+          haystack += item.text
+          spans.push({ start, end: haystack.length, item })
+        }
+        const lower = haystack.toLowerCase()
+        let from = 0
+        for (;;) {
+          const idx = lower.indexOf(needle, from)
+          if (idx === -1) break
+          matchCount++
+          const matchEnd = idx + needle.length
+          for (const span of spans) {
+            if (span.end <= idx || span.start >= matchEnd) continue
+            const item = span.item
+            const len = Math.max(item.text.length, 1)
+            const charW = item.width / len
+            const localStart = Math.max(idx, span.start) - span.start
+            const localEnd = Math.min(matchEnd, span.end) - span.start
+            addRect({
+              x: item.x + localStart * charW - 2,
+              y: item.y - item.fontSize * 0.3,
+              width: Math.max((localEnd - localStart) * charW, charW) + 4,
+              height: item.fontSize * 1.45,
+              pageIndex: pageNum - 1,
+            })
+          }
+          from = matchEnd
         }
       }
+      if (matchCount === 0) {
+        throw new Error(
+          `No matches for "${searchText}" were found in this PDF — nothing was redacted. Check the spelling and try again.`,
+        )
+      }
     }
-  }
-  
-  // If search text provided, find and redact (simplified - would need text extraction for full implementation)
-  if (options?.searchText) {
-    // Note: Full text search and redaction would require PDF text extraction
-    // For now, we'll just add a note about the limitation
-    console.warn('Text-based redaction requires PDF text extraction which is not yet implemented')
-  }
-  
-  const bytes = await doc.save()
-  const base = files[0].name.replace(/\.[^.]+$/, "")
-  return { 
-    blob: new Blob([bytes as any], { type: "application/pdf" }), 
-    filename: `${base}_redacted.pdf` 
+
+    if (rectsByPage.size === 0) {
+      throw new Error("Nothing to redact — no valid redaction areas were given.")
+    }
+
+    const redactColor = options?.redactColor || "#000000"
+    const outDoc = await PDFDocument.create()
+
+    for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
+      const rects = rectsByPage.get(pageIndex)
+      if (!rects || rects.length === 0) {
+        const [copied] = await outDoc.copyPages(srcDoc, [pageIndex])
+        if (searchText) {
+          // Searched text must not survive in annotations/widgets.
+          copied.node.delete(PDFName.of("Annots"))
+        }
+        outDoc.addPage(copied)
+        continue
+      }
+
+      // Rasterize the affected page so no underlying text remains.
+      const page = await pdf.getPage(pageIndex + 1)
+      const baseViewport = page.getViewport({ scale: 1 })
+      const scale = Math.min(3, Math.max(2, 1800 / baseViewport.width))
+      const viewport = page.getViewport({ scale })
+      const canvas = document.createElement("canvas")
+      canvas.width = Math.floor(viewport.width)
+      canvas.height = Math.floor(viewport.height)
+      const ctx = canvas.getContext("2d")
+      if (!ctx) throw new Error("Redaction failed: canvas unavailable")
+      ctx.fillStyle = "white"
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      await page.render({ canvasContext: ctx, viewport, canvas } as never).promise
+
+      ctx.fillStyle = redactColor
+      for (const rect of rects) {
+        const [x1, y1] = viewport.convertToViewportPoint(rect.x, rect.y + rect.height)
+        const [x2, y2] = viewport.convertToViewportPoint(rect.x + rect.width, rect.y)
+        ctx.fillRect(
+          Math.min(x1, x2),
+          Math.min(y1, y2),
+          Math.abs(x2 - x1),
+          Math.abs(y2 - y1),
+        )
+      }
+
+      const jpeg = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error("Redaction failed: page render"))),
+          "image/jpeg",
+          0.92,
+        ),
+      )
+      const image = await outDoc.embedJpg(new Uint8Array(await jpeg.arrayBuffer()))
+      const outPage = outDoc.addPage([baseViewport.width, baseViewport.height])
+      outPage.drawImage(image, {
+        x: 0,
+        y: 0,
+        width: baseViewport.width,
+        height: baseViewport.height,
+      })
+    }
+
+    const bytes = await outDoc.save()
+    const base = files[0].name.replace(/\.[^.]+$/, "")
+    return {
+      blob: new Blob([bytes as BlobPart], { type: "application/pdf" }),
+      filename: `${base}_redacted.pdf`,
+    }
+  } finally {
+    await (pdf as { destroy?: () => Promise<void> }).destroy?.().catch(() => {})
   }
 }
 

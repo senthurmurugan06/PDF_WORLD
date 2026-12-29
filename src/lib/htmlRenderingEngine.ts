@@ -123,6 +123,13 @@ export class ClientHtmlRenderingEngine implements HtmlRenderingEngine {
       const body = doc.body || doc.documentElement
       if (!body) throw new Error("No body element found")
 
+      // Collect visible text with positions so the PDF gets a real
+      // (invisible) text layer: html2canvas alone produces an image
+      // with no extractable/searchable text.
+      const textRuns = collectTextRuns(doc, body)
+      const bodyCssW = body.scrollWidth || 1
+      const bodyCssH = body.scrollHeight || 1
+
       const canvas = await html2canvas(body, {
         useCORS: true,
         allowTaint: true,
@@ -139,8 +146,9 @@ export class ClientHtmlRenderingEngine implements HtmlRenderingEngine {
 
       onProgress?.(60, "Generating PDF...")
 
-      const { PDFDocument } = await import("pdf-lib")
+      const { PDFDocument, StandardFonts } = await import("pdf-lib")
       const pdfDoc = await PDFDocument.create()
+      const textFont = await pdfDoc.embedFont(StandardFonts.Helvetica)
 
       if (settings.metadata.title) pdfDoc.setTitle(settings.metadata.title)
       if (settings.metadata.author) pdfDoc.setAuthor(settings.metadata.author)
@@ -221,6 +229,16 @@ export class ClientHtmlRenderingEngine implements HtmlRenderingEngine {
             height: drawH,
           })
 
+          drawTextLayer(page, textFont, textRuns, {
+            originX: margin.left,
+            // PDF y of the top of the full scaled image on this page
+            topY: pageH - margin.top + p * contentH,
+            scaleX: scaledW / bodyCssW,
+            scaleY: scaledH / bodyCssH,
+            pageTop: pageH - margin.top,
+            pageBottom: pageH - margin.top - contentH,
+          })
+
           // Add header/footer if enabled
           addHeaderFooter(page, settings, p + 1, pagesCount, pageW, pageH, margin)
         }
@@ -249,6 +267,15 @@ export class ClientHtmlRenderingEngine implements HtmlRenderingEngine {
           y: pageH - margin.top - (contentH - drawH) / 2 - drawH,
           width: drawW,
           height: drawH,
+        })
+
+        drawTextLayer(page, textFont, textRuns, {
+          originX: margin.left + (contentW - drawW) / 2,
+          topY: pageH - margin.top - (contentH - drawH) / 2,
+          scaleX: drawW / bodyCssW,
+          scaleY: drawH / bodyCssH,
+          pageTop: pageH,
+          pageBottom: 0,
         })
 
         addHeaderFooter(page, settings, 1, 1, pageW, pageH, margin)
@@ -294,4 +321,83 @@ function addHeaderFooter(
 // --- Factory ---
 export function createHtmlRenderingEngine(): HtmlRenderingEngine {
   return new ClientHtmlRenderingEngine()
+}
+
+// --- Invisible text layer ---
+
+interface TextRun {
+  text: string
+  /** CSS px relative to body top-left */
+  x: number
+  y: number
+  fontSize: number
+}
+
+function collectTextRuns(doc: Document, body: HTMLElement): TextRun[] {
+  const runs: TextRun[] = []
+  const bodyRect = body.getBoundingClientRect()
+  const walker = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT)
+  let node: Node | null
+  while ((node = walker.nextNode())) {
+    const parent = node.parentElement
+    if (!parent) continue
+    const tag = parent.tagName.toLowerCase()
+    if (tag === "script" || tag === "style" || tag === "noscript") continue
+    const style = doc.defaultView?.getComputedStyle(parent)
+    if (style && (style.display === "none" || style.visibility === "hidden")) {
+      continue
+    }
+    const fontSize = style ? parseFloat(style.fontSize) || 16 : 16
+    const text = node.textContent ?? ""
+    // Word-level ranges so wrapped lines map to the right position.
+    for (const match of text.matchAll(/\S+/g)) {
+      const range = doc.createRange()
+      range.setStart(node, match.index)
+      range.setEnd(node, match.index + match[0].length)
+      const rect = range.getBoundingClientRect()
+      if (rect.width === 0 && rect.height === 0) continue
+      runs.push({
+        text: match[0],
+        x: rect.left - bodyRect.left + body.scrollLeft,
+        y: rect.top - bodyRect.top + body.scrollTop,
+        fontSize,
+      })
+    }
+  }
+  return runs
+}
+
+function drawTextLayer(
+  page: { drawText: (t: string, o: Record<string, unknown>) => void },
+  font: unknown,
+  runs: TextRun[],
+  map: {
+    originX: number
+    topY: number
+    scaleX: number
+    scaleY: number
+    pageTop: number
+    pageBottom: number
+  },
+): void {
+  for (const run of runs) {
+    const size = Math.max(4, run.fontSize * map.scaleY)
+    const y = map.topY - (run.y + run.fontSize) * map.scaleY
+    if (y > map.pageTop || y < map.pageBottom) continue
+    // Helvetica (WinAnsi) cannot encode every character; skip words
+    // it cannot represent rather than failing the conversion.
+    const text = run.text.replace(/[^\x20-\x7e\xa0-\xff]/g, "")
+    if (!text) continue
+    try {
+      page.drawText(text, {
+        x: map.originX + run.x * map.scaleX,
+        y,
+        size,
+        font,
+        opacity: 0,
+      })
+    } catch {
+      // Skip unencodable word.
+    }
+  }
 }

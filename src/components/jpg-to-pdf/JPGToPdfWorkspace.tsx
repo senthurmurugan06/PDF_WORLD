@@ -4,6 +4,7 @@
 
 import { useEffect } from "react"
 import { useJPGToPdfStore } from "@/store/jpgToPdfStore"
+import { syncSelectionToStore } from "@/lib/toolFileSeeding"
 import { useImageUpload } from "@/hooks/useImageUpload"
 import { usePdfGenerator } from "@/hooks/usePdfGenerator"
 import { TopToolbar } from "./TopToolbar"
@@ -23,12 +24,13 @@ export function JPGToPdfWorkspace({ files, onCancel }: JPGToPdfWorkspaceProps) {
   const { download } = usePdfGenerator()
   const actions = useJPGToPdfStore((s) => s.actions)
 
-  // Process initial files
+  // Load the upload-screen selection exactly once; replace stale
+  // images from a previous session instead of appending.
   useEffect(() => {
-    if (files.length > 0) {
-      processFiles(files)
-    }
-  }, []) // Only on mount
+    const state = useJPGToPdfStore.getState()
+    syncSelectionToStore(files, state.images, () => state.actions.reset(), (f) => processFiles(f))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [files])
 
   // Global paste handler
   useEffect(() => {

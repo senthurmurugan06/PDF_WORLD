@@ -41,12 +41,9 @@ export default function PdfAWorkspace({ onCancel }: PdfAWorkspaceProps) {
     return () => window.removeEventListener("keydown", handler)
   }, [onCancel, canConvert, startConversion])
 
-  // Reset store on unmount
-  useEffect(() => {
-    return () => {
-      usePdfAToPdfStore.getState().actions.reset()
-    }
-  }, [])
+  // No reset-on-unmount: StrictMode simulated unmount would wipe the
+  // seeded selection (Phase 53.1). Stale files are replaced on the
+  // next selection and cleared on tool change (clearSeededStores).
 
   return (
     <div className="fixed inset-0 z-50 bg-background flex flex-col" onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>

@@ -9,6 +9,7 @@ import WordRightSidebar from "./WordRightSidebar"
 import WordPreviewArea from "./WordPreviewArea"
 import WordConversionProgress from "./WordConversionProgress"
 import { useWordToPdfStore } from "@/store/wordToPdfStore"
+import { syncSelectionToStore } from "@/lib/toolFileSeeding"
 
 interface WordToPdfWorkspaceProps {
   files: readonly File[]
@@ -20,11 +21,11 @@ export default function WordToPdfWorkspace({ files, onCancel }: WordToPdfWorkspa
   const addFiles = useWordToPdfStore((s) => s.actions.addFiles)
   const startConversion = useWordToPdfStore((s) => s.actions.startConversion)
 
-  // Process initial files from ToolTemplate
+  // Load the upload-screen selection exactly once; replace any
+  // stale files from a previous session instead of appending.
   useEffect(() => {
-    if (files.length > 0) {
-      addFiles([...files])
-    }
+    const state = useWordToPdfStore.getState()
+    syncSelectionToStore(files, state.files, state.actions.clearFiles, (f) => addFiles(f))
   }, [files, addFiles])
 
   // Keyboard shortcuts

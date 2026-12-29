@@ -120,11 +120,9 @@ export type {
   ValidationDetails,
 } from './conversion/validation/qualityValidation';
 
-// LibreOffice bridge server
-export {
-  LibreOfficeBridgeServer,
-  createLibreOfficeBridgeServer,
-} from './conversion/libreoffice/server';
+// LibreOffice bridge server: removed — it returned placeholder
+// documents for PDF->Word/Excel. Real conversions go through the
+// Phase 52 conversion service (src/lib/conversionApi.ts).
 export {
   createLibreOfficeConfig,
   validateLibreOfficeConfig,

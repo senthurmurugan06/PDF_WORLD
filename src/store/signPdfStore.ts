@@ -320,7 +320,7 @@ export const useSignPdfStore = create<SignPdfStore>((set, get) => ({
     signFile: async (fileId: string) => {
       const { files, placedFields, exportSettings, currentSignerName } = get()
       const file = files.find((f) => f.id === fileId)
-      if (!file) return
+      if (!file || file.status === "signing") return
 
       const jobId = generateId()
       const job: SignPdfJob = {

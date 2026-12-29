@@ -5,6 +5,7 @@
 
 import { Upload, RotateCcw, Settings, Download, XCircle, Grid3X3, List } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useCancelGuard } from "@/hooks/useCancelGuard"
 import { Separator } from "@/components/ui/separator"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { usePdfToExcelStore } from "@/store/pdfToExcelStore"
@@ -22,6 +23,7 @@ export default function PdfToExcelToolbar() {
   const clearError = usePdfToExcelStore((s) => s.actions.clearError)
   const { openFilePicker } = usePdfExcelUpload()
   const { startConversion, cancelConversion, isConverting, canConvert } = usePdfExcelConversion()
+  const cancelGuarded = useCancelGuard(isConverting)
   const loadedFiles = files.filter((f) => f.status === "loaded")
   const hasSelection = loadedFiles.some((f) => f.selectedPages.length > 0)
 
@@ -39,7 +41,7 @@ export default function PdfToExcelToolbar() {
           <div className="flex-1" />
           <span className="text-xs text-muted-foreground mr-2">{files.length} file{files.length !== 1 ? "s" : ""}</span>
           {isConverting ? (
-            <Tooltip><TooltipTrigger asChild><Button variant="destructive" size="sm" onClick={cancelConversion}><XCircle className="h-4 w-4 mr-1.5" />Cancel</Button></TooltipTrigger><TooltipContent>Cancel conversion</TooltipContent></Tooltip>
+            <Tooltip><TooltipTrigger asChild><Button variant="destructive" size="sm" onClick={cancelConversion} disabled={cancelGuarded}><XCircle className="h-4 w-4 mr-1.5" />Cancel</Button></TooltipTrigger><TooltipContent>Cancel conversion</TooltipContent></Tooltip>
           ) : (
             <Tooltip><TooltipTrigger asChild><Button size="sm" onClick={startConversion} disabled={!canConvert || !hasSelection} className="bg-green-600 hover:bg-green-700 text-white"><Download className="h-4 w-4 mr-1.5" />Convert to Excel</Button></TooltipTrigger><TooltipContent>Convert to Excel (Ctrl+Enter)</TooltipContent></Tooltip>
           )}

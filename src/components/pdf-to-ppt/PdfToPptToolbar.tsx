@@ -5,6 +5,7 @@
 
 import { Upload, RotateCcw, Settings, Download, XCircle, Grid3X3, List } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { useCancelGuard } from "@/hooks/useCancelGuard"
 import { Separator } from "@/components/ui/separator"
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
 import { usePdfToPptStore } from "@/store/pdfToPptStore"
@@ -23,6 +24,7 @@ export default function PdfToPptToolbar() {
   const isAnalyzing = usePdfToPptStore((s) => s.isAnalyzing)
   const { openFilePicker } = usePdfToPptUpload()
   const { startConversion, cancelConversion, isConverting, canConvert } = usePdfToPptConversion()
+  const cancelGuarded = useCancelGuard(isConverting)
   const loadedFiles = files.filter((f) => f.status === "loaded" || f.status === "analyzed")
   const hasSelection = loadedFiles.some((f) => f.selectedPages.length > 0)
 
@@ -40,7 +42,7 @@ export default function PdfToPptToolbar() {
           <div className="flex-1" />
           <span className="text-xs text-muted-foreground mr-2">{files.length} file{files.length !== 1 ? "s" : ""}{isAnalyzing && " · Analyzing..."}</span>
           {isConverting ? (
-            <Tooltip><TooltipTrigger asChild><Button variant="destructive" size="sm" onClick={cancelConversion}><XCircle className="h-4 w-4 mr-1.5" />Cancel</Button></TooltipTrigger><TooltipContent>Cancel conversion</TooltipContent></Tooltip>
+            <Tooltip><TooltipTrigger asChild><Button variant="destructive" size="sm" onClick={cancelConversion} disabled={cancelGuarded}><XCircle className="h-4 w-4 mr-1.5" />Cancel</Button></TooltipTrigger><TooltipContent>Cancel conversion</TooltipContent></Tooltip>
           ) : (
             <Tooltip><TooltipTrigger asChild><Button size="sm" onClick={startConversion} disabled={!canConvert || !hasSelection} className="bg-blue-600 hover:bg-blue-700 text-white"><Download className="h-4 w-4 mr-1.5" />Convert to PPT</Button></TooltipTrigger><TooltipContent>Convert to PowerPoint (Ctrl+Enter)</TooltipContent></Tooltip>
           )}

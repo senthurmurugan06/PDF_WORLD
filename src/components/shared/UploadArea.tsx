@@ -35,17 +35,40 @@ export function UploadArea({
     setIsDragging(false)
   }
 
+  // The accept attribute only filters the picker; drag-and-drop
+  // bypasses it, so enforce the same types here.
+  const matchesAccept = (file: File): boolean => {
+    if (!accept) return true
+    return accept.split(",").some((token) => {
+      const t = token.trim().toLowerCase()
+      if (!t) return false
+      if (t.startsWith(".")) return file.name.toLowerCase().endsWith(t)
+      if (t.endsWith("/*")) return file.type.toLowerCase().startsWith(t.slice(0, -1))
+      return file.type.toLowerCase() === t
+    })
+  }
+
   const validateFiles = (files: File[]) => {
     setError(null)
     const validFiles: File[] = []
+    const rejected: string[] = []
 
     for (const file of files) {
+      if (file.size === 0) {
+        rejected.push(`${file.name} is empty (0 bytes) and cannot be processed`)
+        continue
+      }
       if (file.size > maxSizeMB * 1024 * 1024) {
-        setError(`File ${file.name} exceeds the ${maxSizeMB}MB limit.`)
+        rejected.push(`${file.name} exceeds the ${maxSizeMB}MB limit`)
+        continue
+      }
+      if (!matchesAccept(file)) {
+        rejected.push(`${file.name} is not a supported file type for this tool`)
         continue
       }
       validFiles.push(file)
     }
+    if (rejected.length > 0) setError(rejected.join("; ") + ".")
 
     if (!multiple && validFiles.length > 1) {
       onFilesSelected([validFiles[0]])
@@ -67,6 +90,8 @@ export function UploadArea({
     if (e.target.files && e.target.files.length > 0) {
       validateFiles(Array.from(e.target.files))
     }
+    // Allow re-selecting the same file later
+    e.target.value = ""
   }
 
   return (
@@ -89,6 +114,10 @@ export function UploadArea({
           className="hidden"
           accept={accept}
           multiple={multiple}
+          // The input sits inside the clickable drop area: without this,
+          // the programmatic click bubbles up and re-triggers the area's
+          // onClick, opening the file picker a second time.
+          onClick={(e) => e.stopPropagation()}
           onChange={handleFileChange}
           disabled={isUploading}
         />

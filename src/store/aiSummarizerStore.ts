@@ -157,6 +157,7 @@ export const useAiSummarizerStore = create<AiSummarizerStore>((set, get) => ({
     },
 
     generateSummary: async () => {
+      if (get().isProcessing) return
       const {
         files,
         selectedFileId,

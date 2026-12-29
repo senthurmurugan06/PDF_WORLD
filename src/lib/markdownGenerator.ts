@@ -93,69 +93,86 @@ export function createMarkdownGenerator(): IMarkdownGenerator {
         sections.push("");
       }
 
-      // Headings
+      // Emit blocks in reading order: PDF y grows upwards, so
+      // larger y = higher on the page = earlier. (Grouping by type
+      // put every heading before every paragraph/table.)
+      const blocks: { y: number; lines: string[] }[] = [];
+
       if (options.preserveHeadings) {
         for (const heading of pageHeadings) {
+          // The document title is already emitted as the H1.
+          if (
+            pageIdx === 0 &&
+            content.title &&
+            heading.text.trim() === content.title.trim()
+          ) {
+            continue;
+          }
           const prefix = "#".repeat(Math.min(heading.level + 1, 6));
-          sections.push(`${prefix} ${heading.text}`);
-          sections.push("");
+          blocks.push({ y: heading.position.y, lines: [`${prefix} ${heading.text}`] });
         }
       }
 
-      // Paragraphs
       for (const para of pageParagraphs) {
         let text = para.text;
         if (options.preserveLinks) {
           text = processLinks(text, pageLinks);
         }
-        sections.push(text);
-        sections.push("");
+        blocks.push({ y: para.position.y, lines: [text] });
       }
 
-      // Lists
       if (options.preserveLists) {
         for (const list of pageLists) {
-          list.items.forEach((item, idx) => {
-            if (list.type === "numbered") {
-              sections.push(`${idx + 1}. ${item}`);
-            } else {
-              sections.push(`- ${item}`);
-            }
+          blocks.push({
+            y: list.position.y,
+            lines: list.items.map((item, idx) =>
+              list.type === "numbered" ? `${idx + 1}. ${item}` : `- ${item}`,
+            ),
           });
-          sections.push("");
         }
       }
 
-      // Tables
       if (options.preserveTables) {
         for (const table of pageTables) {
-          const tableMd = generateTable(table.headers, table.rows, table.alignment);
-          sections.push(tableMd);
-          sections.push("");
+          blocks.push({
+            y: table.position.y,
+            lines: [generateTable(table.headers, table.rows, table.alignment)],
+          });
         }
       }
 
-      // Code blocks
       if (options.preserveCodeBlocks) {
         for (const block of pageCodeBlocks) {
-          const lang = block.language || "";
-          sections.push(`\`\`\`${lang}`);
-          sections.push(block.code);
-          sections.push("```");
-          sections.push("");
+          blocks.push({
+            y: block.position.y,
+            lines: [`\`\`\`${block.language || ""}`, block.code, "```"],
+          });
         }
       }
 
-      // Blockquotes
       if (options.preserveBlockquotes) {
         for (const bq of pageBlockquotes) {
-          const lines = bq.text.split("\n");
-          for (const line of lines) {
-            sections.push(`> ${line}`);
-          }
-          sections.push("");
+          blocks.push({
+            y: bq.position.y,
+            lines: bq.text.split("\n").map((line) => `> ${line}`),
+          });
         }
       }
+
+      if (options.preserveHorizontalRules) {
+        for (const hr of pageHr) {
+          blocks.push({ y: hr.y, lines: ["---"] });
+        }
+      }
+
+      // Stable sort: blocks without a known position (y=0) go last.
+      blocks
+        .map((block, i) => ({ block, i }))
+        .sort((a, b) => b.block.y - a.block.y || a.i - b.i)
+        .forEach(({ block }) => {
+          sections.push(...block.lines);
+          sections.push("");
+        });
 
       // Images
       if (options.extractImages) {
@@ -164,14 +181,6 @@ export function createMarkdownGenerator(): IMarkdownGenerator {
             ? `![[${img.filename}]]`
             : `![${img.filename}](./images/${img.filename})`;
           sections.push(ref);
-          sections.push("");
-        }
-      }
-
-      // Horizontal rules
-      if (options.preserveHorizontalRules) {
-        for (const _hr of pageHr) {
-          sections.push("---");
           sections.push("");
         }
       }

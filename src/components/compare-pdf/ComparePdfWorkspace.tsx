@@ -35,6 +35,13 @@ interface ComparePdfWorkspaceProps {
 }
 
 export function ComparePdfWorkspace({ onCancel }: ComparePdfWorkspaceProps) {
+  // Clear the previous pair on unmount: returning to Compare must
+  // start a fresh session, not resurrect stale files.
+  useEffect(() => {
+    return () => {
+      useComparePdfStore.getState().actions.reset()
+    }
+  }, [])
   const [showSettings, setShowSettings] = useState(false)
   const [showReport, setShowReport] = useState(false)
   const [rightTab, setRightTab] = useState<"differences" | "statistics">("differences")
@@ -143,6 +150,7 @@ export function ComparePdfWorkspace({ onCancel }: ComparePdfWorkspaceProps) {
                 type="file"
                 accept=".pdf"
                 className="hidden"
+                onClick={(e) => e.stopPropagation()}
                 onChange={(e) => {
                   const file = e.target.files?.[0]
                   if (file) uploadOriginal(file)
@@ -179,6 +187,7 @@ export function ComparePdfWorkspace({ onCancel }: ComparePdfWorkspaceProps) {
                 type="file"
                 accept=".pdf"
                 className="hidden"
+                onClick={(e) => e.stopPropagation()}
                 onChange={(e) => {
                   const file = e.target.files?.[0]
                   if (file) uploadRevised(file)

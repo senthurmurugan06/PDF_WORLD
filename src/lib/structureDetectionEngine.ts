@@ -49,6 +49,10 @@ const URL_REGEX = /https?:\/\/[^\s]+/;
 
 export function createStructureDetectionEngine(): IStructureDetectionEngine {
   const analyzeStructure = (pages: ExtractedPage[]): PdfMarkdownContent => {
+    // Tables first: their cells must not also become paragraphs /
+    // headings (that duplicated every table row in the output).
+    const { tables: detectedTables, tableItems } =
+      detectTablesFromItems(pages);
     const headings: ExtractedHeading[] = [];
     const paragraphs: ExtractedParagraph[] = [];
     const lists: ExtractedList[] = [];
@@ -66,8 +70,19 @@ export function createStructureDetectionEngine(): IStructureDetectionEngine {
       }
     }
 
+    // Body size = most common size. Only sizes clearly larger than
+    // body text are headings; taking the top 6 distinct sizes made
+    // every body/table cell a heading.
+    const sizeCounts = new Map<number, number>();
+    for (const size of fontSizes) {
+      sizeCounts.set(size, (sizeCounts.get(size) ?? 0) + 1);
+    }
+    const bodySize =
+      [...sizeCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 12;
     const sortedSizes = [...new Set(fontSizes)].sort((a, b) => b - a);
-    const headingSizes = sortedSizes.slice(0, Math.min(6, sortedSizes.length));
+    const headingSizes = sortedSizes
+      .filter((size) => size > bodySize * 1.2)
+      .slice(0, 6);
     const sizeToLevel = new Map<number, 1 | 2 | 3 | 4 | 5 | 6>();
     headingSizes.forEach((size, i) => {
       sizeToLevel.set(size, Math.min(i + 1, 6) as 1 | 2 | 3 | 4 | 5 | 6);
@@ -75,8 +90,9 @@ export function createStructureDetectionEngine(): IStructureDetectionEngine {
 
     // Process each page
     for (const page of pages) {
+      // PDF y grows upwards, so reading order is descending y.
       const sortedItems = [...page.textItems].sort(
-        (a, b) => a.y - b.y || a.x - b.x
+        (a, b) => b.y - a.y || a.x - b.x
       );
 
       let currentParagraph = "";
@@ -84,6 +100,8 @@ export function createStructureDetectionEngine(): IStructureDetectionEngine {
       let currentList: { type: "bullet" | "numbered"; items: string[] } | null =
         null;
       let currentBlockquote = "";
+      let blockquoteStartY = 0;
+      let listStartY = 0;
       let currentCodeBlock = "";
       let codeBlockStart: TextItem | null = null;
 
@@ -110,7 +128,7 @@ export function createStructureDetectionEngine(): IStructureDetectionEngine {
             type: currentList.type,
             items: currentList.items,
             pageIndex: page.pageIndex,
-            position: { x: 0, y: 0 },
+            position: { x: 0, y: listStartY },
           });
         }
         currentList = null;
@@ -121,7 +139,7 @@ export function createStructureDetectionEngine(): IStructureDetectionEngine {
           blockquotes.push({
             text: currentBlockquote.trim(),
             pageIndex: page.pageIndex,
-            position: { x: 0, y: 0 },
+            position: { x: 0, y: blockquoteStartY },
           });
         }
         currentBlockquote = "";
@@ -143,6 +161,13 @@ export function createStructureDetectionEngine(): IStructureDetectionEngine {
 
       for (let i = 0; i < sortedItems.length; i++) {
         const item = sortedItems[i];
+        if (tableItems.has(item)) {
+          flushParagraph();
+          flushList();
+          flushBlockquote();
+          flushCodeBlock();
+          continue;
+        }
         const prevItem = i > 0 ? sortedItems[i - 1] : null;
 
         // Check for large vertical gaps (paragraph break)
@@ -180,6 +205,7 @@ export function createStructureDetectionEngine(): IStructureDetectionEngine {
           if (!currentList || currentList.type !== "bullet") {
             flushList();
             currentList = { type: "bullet", items: [] };
+            listStartY = item.y;
           }
           currentList.items.push(itemText);
           continue;
@@ -197,6 +223,7 @@ export function createStructureDetectionEngine(): IStructureDetectionEngine {
           if (!currentList || currentList.type !== "numbered") {
             flushList();
             currentList = { type: "numbered", items: [] };
+            listStartY = item.y;
           }
           currentList.items.push(itemText);
           continue;
@@ -208,6 +235,7 @@ export function createStructureDetectionEngine(): IStructureDetectionEngine {
           flushList();
           flushCodeBlock();
 
+          if (!currentBlockquote) blockquoteStartY = item.y;
           currentBlockquote += item.text.replace(/^>\s*/, "") + " ";
           continue;
         }
@@ -283,17 +311,14 @@ export function createStructureDetectionEngine(): IStructureDetectionEngine {
       flushCodeBlock();
     }
 
-    // Simple table detection - group text items into rows and columns
-    const detectedTables = detectTablesFromItems(pages);
-
     // Detect heading patterns in text
     const patternHeadings = detectHeadingPatterns(pages);
 
     return {
       pages,
       title: findDocumentTitle(headings),
-      headings: [...headings, ...patternHeadings].sort(
-        (a, b) => a.pageIndex - b.pageIndex || a.position.y - b.position.y
+      headings: dedupeHeadings([...headings, ...patternHeadings]).sort(
+        (a, b) => a.pageIndex - b.pageIndex || b.position.y - a.position.y
       ),
       paragraphs,
       lists,
@@ -310,13 +335,15 @@ export function createStructureDetectionEngine(): IStructureDetectionEngine {
 
   const detectTablesFromItems = (
     pages: ExtractedPage[]
-  ): ExtractedTable[] => {
+  ): { tables: ExtractedTable[]; tableItems: Set<TextItem> } => {
     const tables: ExtractedTable[] = [];
+    const tableItems = new Set<TextItem>();
 
     for (const page of pages) {
       if (page.textItems.length < 6) continue;
 
-      // Group items into rows by Y position
+      // Group items into rows by Y position (PDF y grows upwards,
+      // so the first row is the one with the largest y).
       const rowMap = new Map<number, TextItem[]>();
       for (const item of page.textItems) {
         const roundedY = Math.round(item.y / 5) * 5;
@@ -327,50 +354,47 @@ export function createStructureDetectionEngine(): IStructureDetectionEngine {
       }
 
       const rows = Array.from(rowMap.entries())
-        .sort(([y1], [y2]) => y1 - y2)
-        .map(([, items]) => items);
+        .sort(([y1], [y2]) => y2 - y1)
+        .map(([, items]) => [...items].sort((a, b) => a.x - b.x));
 
-      // Need at least 3 rows to consider as table
-      if (rows.length < 3) continue;
-
-      // Check if rows have consistent column counts
-      const colCounts = rows.map((row) => row.length);
-      const avgCols =
-        colCounts.reduce((sum, c) => sum + c, 0) / colCounts.length;
-      const isConsistent = colCounts.every(
-        (c) => Math.abs(c - avgCols) <= 1
-      );
-
-      if (!isConsistent || avgCols < 2) continue;
-
-      // Determine if first row is a header
-      const firstRow = rows[0];
-      const isFirstRowBold = firstRow.some(
-        (item) => item.fontWeight === "bold"
-      );
-
-      const headers = firstRow.map((item) => item.text.trim());
-      const dataRows = rows.slice(isFirstRowBold ? 1 : 0).map((row) =>
-        row.map((item) => item.text.trim())
-      );
-
-      if (headers.length < 2 || dataRows.length < 1) continue;
-
-      tables.push({
-        headers,
-        rows: dataRows,
-        pageIndex: page.pageIndex,
-        position: {
-          x: Math.min(...rows.flat().map((i) => i.x)),
-          y: Math.min(...rows.flat().map((i) => i.y)),
-          width: 0,
-          height: 0,
-        },
-        alignment: headers.map(() => "left" as const),
-      });
+      // A table is a contiguous run of rows that each have at
+      // least 2 columns with a consistent column count. Prose /
+      // title rows (1 column) are not table rows.
+      let run: TextItem[][] = [];
+      const flushRun = () => {
+        if (run.length >= 2) {
+          for (const row of run) for (const item of row) tableItems.add(item);
+          const headers = run[0].map((item) => item.text.trim());
+          const dataRows = run
+            .slice(1)
+            .map((row) => row.map((item) => item.text.trim()));
+          tables.push({
+            headers,
+            rows: dataRows,
+            pageIndex: page.pageIndex,
+            position: {
+              x: Math.min(...run.flat().map((i) => i.x)),
+              y: Math.max(...run.flat().map((i) => i.y)),
+              width: 0,
+              height: 0,
+            },
+            alignment: headers.map(() => "left" as const),
+          });
+        }
+        run = [];
+      };
+      for (const row of rows) {
+        if (row.length >= 2 && (run.length === 0 || row.length === run[0].length)) {
+          run.push(row);
+        } else {
+          flushRun();
+          if (row.length >= 2) run.push(row);
+        }
+      }
+      flushRun();
     }
 
-    return tables;
+    return { tables, tableItems };
   };
 
   const detectHeadingPatterns = (
@@ -398,6 +422,16 @@ export function createStructureDetectionEngine(): IStructureDetectionEngine {
     }
 
     return headings;
+  };
+
+  const dedupeHeadings = (all: ExtractedHeading[]): ExtractedHeading[] => {
+    const seen = new Set<string>();
+    return all.filter((h) => {
+      const key = `${h.pageIndex}:${h.text.trim().toLowerCase()}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
   };
 
   const findDocumentTitle = (headings: ExtractedHeading[]): string => {

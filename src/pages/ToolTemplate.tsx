@@ -36,7 +36,7 @@ import { Download, ArrowLeft, Loader2, FileCheck2, Settings2, AlignLeft, AlignCe
 import {
   imagesToPdf, wordToPdf, excelToPdf, pptToPdf, htmlToPdf,
   mergePdfs, splitPdf, rotatePdf, compressPdf,
-  addPageNumbers, PageNumberOptions, addWatermark, WatermarkOptions, cropPdf, CropOptions, extractPages, removePages, genericPdfProcess,
+  addPageNumbers, PageNumberOptions, addWatermark, WatermarkOptions, cropPdf, CropOptions, extractPages, removePages,
   repairPdf, ocrPdf, redactPdf,
   downloadBlob, ConversionResult, generatePdfFromText
 } from "@/lib/converters"
@@ -44,6 +44,7 @@ import { addRecentFile, formatFileSize } from "@/lib/recentFiles"
 import { saveFileBlob } from "@/lib/fileStorage"
 import { conversionTracker, getFileFormat } from "@/lib/conversionTracker"
 import { pdfjsLib } from "@/lib/pdfjs"
+import { seedWorkspaceStore, dedupeFiles, clearSeededStores } from "@/lib/toolFileSeeding"
 
 type ToolState = "upload" | "settings" | "processing" | "success"
 
@@ -160,24 +161,30 @@ async function runConverter(
     case "extract-pages":      return extractPages(files, options?.extractOptions)
     case "remove-pages":       return removePages(files, options?.removeOptions)
 
-    // ── PDF → other formats (PDF re-save; full conversion needs backend) ──
-    case "pdf-to-word":        return genericPdfProcess(files, "word")
-    case "pdf-to-powerpoint":  return genericPdfProcess(files, "ppt")
-    case "pdf-to-excel":       return genericPdfProcess(files, "excel")
-    case "pdf-to-jpg":         return genericPdfProcess(files, "jpg")
-    case "pdf-to-pdfa":        return genericPdfProcess(files, "pdfa")
     case "ocr-pdf":            return ocrPdf(files)
     case "repair-pdf":         return repairPdf(files)
-    case "organize-pdf":       return genericPdfProcess(files, "organized")
-    case "edit-pdf":           return genericPdfProcess(files, "edited")
-    case "pdf-forms":          return genericPdfProcess(files, "form")
-    case "protect-pdf":        return genericPdfProcess(files, "protected")
-    case "unlock-pdf":         return genericPdfProcess(files, "unlocked")
-    case "sign-pdf":           return genericPdfProcess(files, "signed")
     case "redact-pdf":         return redactPdf(files, options?.redactOptions)
-    case "compare-pdf":        return genericPdfProcess(files, "compared")
-    case "create-pdf":         return genericPdfProcess(files, "created")
-    default:                   return genericPdfProcess(files, "processed")
+    // Tools with dedicated workspaces must never fall through to a
+    // generic re-save here: that returned the input PDF renamed as a
+    // "conversion". Fail loudly instead if routing ever changes.
+    case "pdf-to-word":
+    case "pdf-to-powerpoint":
+    case "pdf-to-excel":
+    case "pdf-to-jpg":
+    case "pdf-to-pdfa":
+    case "organize-pdf":
+    case "edit-pdf":
+    case "pdf-forms":
+    case "protect-pdf":
+    case "unlock-pdf":
+    case "sign-pdf":
+    case "compare-pdf":
+    case "create-pdf":
+      throw new Error(
+        `"${toolId}" must be processed in its dedicated workspace, not the generic converter.`,
+      )
+    default:
+      throw new Error(`Unknown tool "${toolId}".`)
   }
 }
 
@@ -228,6 +235,18 @@ export default function ToolTemplate() {
   const [files, setFiles] = useState<File[]>([])
   const [progress, setProgress] = useState(0)
   const [convertedResults, setConvertedResults] = useState<ConversionResult[]>([])
+  // Reset during render when the tool changes, so the new tool's
+  // workspace never mounts with the previous tool's files/state
+  // (child effects would otherwise seed from stale files before a
+  // parent reset effect could run).
+  const [prevToolId, setPrevToolId] = useState(toolId)
+  if (toolId !== prevToolId) {
+    setPrevToolId(toolId)
+    setCurrentState("upload")
+    setFiles([])
+    setProgress(0)
+    setConvertedResults([])
+  }
   
   // Rotate settings
   const [, setRotateDegrees] = useState<number>(90)
@@ -261,6 +280,9 @@ export default function ToolTemplate() {
   const [wmFromPage, setWmFromPage] = useState(1)
   const [wmToPage, setWmToPage] = useState(1)
   const [wmLayer, setWmLayer] = useState<"over" | "below">("over")
+
+  // Redact PDF settings
+  const [redactSearchText, setRedactSearchText] = useState<string>("")
 
   // Crop PDF settings
   const [cropCurrentPage, setCropCurrentPage] = useState(1)
@@ -314,12 +336,30 @@ export default function ToolTemplate() {
   const hasInsufficientFiles = isMergeOrCompare && files.length < 2
 
   const addFilesInputRef = useRef<HTMLInputElement>(null)
+  const processingRef = useRef(false)
 
   const handleAddFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
-      const newFiles = Array.from(e.target.files)
-      setFiles(prev => [...prev, ...newFiles])
+      const picked = Array.from(e.target.files)
+      const newFiles = picked.filter(f => f.size > 0)
+      if (newFiles.length < picked.length) {
+        toast({ title: "Empty file", description: "Empty (0-byte) files cannot be processed and were not added.", variant: "destructive" })
+      }
+      setFiles(prev => dedupeFiles([...prev, ...newFiles]))
     }
+    // Allow re-selecting the same file in a later Add selection
+    e.target.value = ""
+  }
+
+  const moveFile = (index: number, direction: -1 | 1): void => {
+    setFiles(prev => {
+      const target = index + direction
+      if (target < 0 || target >= prev.length) return prev
+      const next = [...prev]
+      const [moved] = next.splice(index, 1)
+      next.splice(target, 0, moved)
+      return next
+    })
   }
 
   // Editor States (for create-pdf tool)
@@ -339,6 +379,8 @@ export default function ToolTemplate() {
 
   // Reset state when tool changes
   useEffect(() => {
+    // No file from a previous tool session may leak into this one.
+    clearSeededStores()
     setCurrentState("upload")
     setFiles([])
     setProgress(0)
@@ -372,6 +414,7 @@ export default function ToolTemplate() {
     setCropTotalPages(1)
     setCropApplyAll("all")
     setCropBoxes({})
+    setRedactSearchText("")
     setEditorTitle("Untitled Document")
     setEditorContent("")
     setEditorFontSize(12)
@@ -387,6 +430,16 @@ export default function ToolTemplate() {
     setEditorWordSpacing(0)
   }, [toolId])
 
+  // Safety net for the upload-screen selection handoff (primary
+  // seeding happens in handleFilesSelected before the workspace
+  // mounts; scan/markdown/ai-chat get initialFiles instead).
+  // Seeding is a no-op when the store already holds this selection.
+  useEffect(() => {
+    if (currentState === "settings" && files.length > 0) {
+      void seedWorkspaceStore(toolId, files)
+    }
+  }, [currentState, files, toolId])
+
   if (!tool) {
     return (
       <div className="container mx-auto py-24 text-center">
@@ -397,11 +450,23 @@ export default function ToolTemplate() {
   }
 
   const handleFilesSelected = (selectedFiles: File[]) => {
-    setFiles(selectedFiles)
+    const nonEmpty = selectedFiles.filter(f => f.size > 0)
+    if (nonEmpty.length === 0) {
+      toast({ title: "Empty file", description: "That file is empty (0 bytes) and cannot be processed.", variant: "destructive" })
+      return
+    }
+    const selection = dedupeFiles(nonEmpty)
+    // Seed the workspace store BEFORE it mounts so it opens with the
+    // selected file(s) already present — asked once, shown once.
+    void seedWorkspaceStore(toolId, selection)
+    setFiles(selection)
     setCurrentState("settings")
   }
 
+
   const startProcessing = async () => {
+    if (processingRef.current) return
+    processingRef.current = true
     setCurrentState("processing")
     setProgress(0)
     setConvertedResults([])
@@ -460,6 +525,9 @@ export default function ToolTemplate() {
           cropBoxes: cropBoxes,
           applyToAll: cropApplyAll === "all",
           referencePage: cropCurrentPage
+        },
+        redactOptions: {
+          searchText: redactSearchText.trim() || undefined
         }
       })
       clearInterval(ticker)
@@ -493,10 +561,12 @@ export default function ToolTemplate() {
         }
       }
 
+      processingRef.current = false
       setTimeout(() => {
         setCurrentState("success")
       }, 400)
     } catch (err: any) {
+      processingRef.current = false
       clearInterval(ticker)
       setProgress(0)
       setCurrentState("settings")
@@ -513,7 +583,7 @@ export default function ToolTemplate() {
         })
       }
       
-      toast({ title: "Error", description: "Conversion failed. Please try again.", variant: "destructive" })
+      toast({ title: "Error", description: err?.message || "Conversion failed. Please try again.", variant: "destructive" })
       console.error(err)
     }
   }
@@ -525,6 +595,8 @@ export default function ToolTemplate() {
   }
 
   const handleCreatePdf = async () => {
+    if (processingRef.current) return
+    processingRef.current = true
     setCurrentState("processing")
     setProgress(0)
     setConvertedResults([])
@@ -597,10 +669,12 @@ export default function ToolTemplate() {
       // Pre-fill files state so success tab displays it correctly
       setFiles([new File([result.blob], result.filename, { type: "application/pdf" })])
 
+      processingRef.current = false
       setTimeout(() => {
         setCurrentState("success")
       }, 400)
     } catch (err: any) {
+      processingRef.current = false
       clearInterval(ticker)
       setProgress(0)
       setCurrentState("upload")
@@ -990,7 +1064,7 @@ export default function ToolTemplate() {
         )}
 
         {currentState === "settings" && toolId === "scan-pdf" && (
-          <ScanPdfWorkspace onCancel={() => setCurrentState("upload")} />
+          <ScanPdfWorkspace initialFiles={files} onCancel={() => setCurrentState("upload")} />
         )}
 
          {currentState === "settings" && toolId === "unlock-pdf" && (
@@ -1021,13 +1095,13 @@ export default function ToolTemplate() {
 
           {currentState === "settings" && toolId === "pdf-to-markdown" && (
             <Suspense fallback={<div className="flex items-center justify-center h-[60vh]"><Loader2 className="h-6 w-6 animate-spin" /></div>}>
-              <PdfToMarkdownWorkspace />
+              <PdfToMarkdownWorkspace initialFiles={files} />
             </Suspense>
           )}
 
           {currentState === "settings" && toolId === "ai-chat-pdf" && (
             <Suspense fallback={<div className="flex items-center justify-center h-[60vh]"><Loader2 className="h-6 w-6 animate-spin" /></div>}>
-              <AiChatWorkspace />
+              <AiChatWorkspace initialFiles={files} />
             </Suspense>
           )}
 
@@ -1049,7 +1123,7 @@ export default function ToolTemplate() {
             {hasInsufficientFiles && (
               <div className="p-4 mb-6 bg-destructive/10 border border-destructive/20 text-destructive rounded-xl text-sm font-medium flex items-center gap-2">
                 <span>⚠️</span>
-                <span>At least 2 files are required to merge or compare. Please start over and select multiple files.</span>
+                <span>At least 2 files are required. Use Add Files below to add another file — no need to start over.</span>
               </div>
             )}
 
@@ -1145,7 +1219,17 @@ export default function ToolTemplate() {
                           <FileCheck2 className="w-5 h-5 text-primary shrink-0" />
                           <span className="font-medium text-sm truncate">{f.name}</span>
                         </div>
-                        <div className="flex items-center gap-3 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0">
+                          <Button variant="ghost" size="icon" aria-label="Move file up" disabled={index === 0}
+                            className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground transition-colors"
+                            onClick={() => moveFile(index, -1)}>
+                            <span aria-hidden="true">↑</span>
+                          </Button>
+                          <Button variant="ghost" size="icon" aria-label="Move file down" disabled={index === files.length - 1}
+                            className="h-8 w-8 rounded-lg text-muted-foreground hover:text-foreground transition-colors"
+                            onClick={() => moveFile(index, 1)}>
+                            <span aria-hidden="true">↓</span>
+                          </Button>
                           <Button 
                             variant="ghost" 
                             size="icon" 
@@ -1572,9 +1656,31 @@ export default function ToolTemplate() {
               )}
             </div>
 
+            {toolId === "redact-pdf" && (
+              <div className="bg-card border rounded-3xl p-6 shadow-sm space-y-3 text-left mt-6">
+                <h3 className="font-bold text-lg text-foreground border-b pb-3">Redact text</h3>
+                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground block">
+                  Text to redact (every occurrence)
+                </label>
+                <input
+                  type="text"
+                  value={redactSearchText}
+                  onChange={(e) => setRedactSearchText(e.target.value)}
+                  placeholder="e.g. account number or name to redact"
+                  aria-label="Text to redact"
+                  className="w-full bg-background border border-muted-foreground/20 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Pages containing a match are rebuilt as images with the text
+                  permanently removed, so it cannot be copied or extracted from
+                  the redacted file. If the text is not found, nothing is changed.
+                </p>
+              </div>
+            )}
+
             <div className="flex justify-end gap-4 mt-8">
               <Button variant="outline" onClick={() => setCurrentState("upload")}>Cancel</Button>
-              <Button size="lg" onClick={startProcessing} disabled={hasInsufficientFiles}>
+              <Button size="lg" onClick={startProcessing} disabled={hasInsufficientFiles || files.length === 0}>
                 {toolId === "rotate-pdf" ? "Rotate PDF" : toolId === "add-page-numbers" ? "Add page numbers" : toolId === "add-watermark" ? "Add watermark" : toolId === "crop-pdf" ? "Crop PDF" : "Process Files"}
               </Button>
             </div>
